@@ -1,4 +1,5 @@
 "use server";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
@@ -25,7 +26,20 @@ export async function signUp(_prev: LoginState, form: FormData): Promise<LoginSt
   const parsed = Credentials.safeParse({ email: form.get("email"), password: form.get("password") });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check your email and password." };
   const supabase = await createClient();
-  const { error } = await supabase.auth.signUp(parsed.data);
+  const { error } = await supabase.auth.signUp({
+    ...parsed.data,
+    options: { emailRedirectTo: await confirmUrl() },
+  });
   if (error) return { error: "Could not create the account. Try again later." };
   return { info: "Check your email to confirm your account, then sign in." };
+}
+
+/**
+ * Where the confirmation email should land: this site's /auth/confirm.
+ * Supabase only honours it if it matches an allowed Redirect URL.
+ */
+async function confirmUrl(): Promise<string | undefined> {
+  const origin = (await headers()).get("origin");
+  if (!origin || !/^https:\/\/[^/]+$|^http:\/\/localhost(:\d+)?$/.test(origin)) return undefined;
+  return origin + "/auth/confirm";
 }
