@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Runs the database tests against a throwaway local Postgres.
+# Usage: npm run test:db        (needs Postgres 15+ binaries on PATH or PG_BIN set)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+PG_BIN="${PG_BIN:-$(dirname "$(command -v initdb || ls /usr/lib/postgresql/*/bin/initdb | tail -1)")}"
+WORK="$(mktemp -d)"
+PORT="${PGTEST_PORT:-54329}"
+
+cleanup() { "$PG_BIN/pg_ctl" -D "$WORK/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$WORK"; }
+trap cleanup EXIT
+
+if [ "$(id -u)" = "0" ]; then
+  echo "Run this as a normal user (Postgres refuses to start as root)." >&2
+  exit 1
+fi
+
+"$PG_BIN/initdb" -D "$WORK/data" -U postgres --auth=trust >/dev/null
+"$PG_BIN/pg_ctl" -D "$WORK/data" -o "-p $PORT -k $WORK -c listen_addresses=''" -l "$WORK/log" -w start >/dev/null
+
+PSQL=("$PG_BIN/psql" -h "$WORK" -p "$PORT" -U postgres -d postgres -v ON_ERROR_STOP=1 -q -t)
+"${PSQL[@]}" -f "$ROOT/tests/db/supabase-shim.sql"
+for f in "$ROOT"/supabase/migrations/*.sql; do
+  "${PSQL[@]}" -f "$f"
+done
+"${PSQL[@]}" -f "$ROOT/tests/db/isolation.sql"
