@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { BUSINESS_KINDS, PROVINCES } from "@/lib/business";
 import { NewBusinessForm } from "./new-business-form";
@@ -24,11 +25,13 @@ async function Businesses() {
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700">Could not load your businesses.</p>}
       <ul className="space-y-2">
         {(businesses ?? []).map((b) => (
-          <li key={b.id} className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="font-semibold">{b.name}</div>
-            <div className="text-sm text-slate-600">
-              {label(BUSINESS_KINDS, b.kind)} · {label(PROVINCES, b.province)}
-            </div>
+          <li key={b.id}>
+            <Link href={`/app/b/${b.id}/documents`} className="block rounded-xl border border-slate-200 bg-white p-4 hover:border-sky-600">
+              <div className="font-semibold">{b.name}</div>
+              <div className="text-sm text-slate-600">
+                {label(BUSINESS_KINDS, b.kind)} · {label(PROVINCES, b.province)}
+              </div>
+            </Link>
           </li>
         ))}
         {businesses?.length === 0 && <li className="text-slate-600">No businesses yet. Add your first one below.</li>}
