@@ -23,3 +23,16 @@ export const NewBusiness = z.object({
   province: z.enum(codes(PROVINCES)),
 });
 export type NewBusiness = z.infer<typeof NewBusiness>;
+
+/** Main time zone for each province or territory, for "today" on documents. */
+const PROVINCE_TZ: Record<string, string> = {
+  BC: "America/Vancouver", AB: "America/Edmonton", NT: "America/Edmonton", YT: "America/Whitehorse",
+  SK: "America/Regina", MB: "America/Winnipeg", ON: "America/Toronto", QC: "America/Toronto",
+  NU: "America/Toronto", NB: "America/Halifax", NS: "America/Halifax", PE: "America/Halifax",
+  NL: "America/St_Johns",
+};
+
+/** Today's date (YYYY-MM-DD) where the business is. */
+export function todayIn(province: string, now = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: PROVINCE_TZ[province] ?? "America/Toronto" }).format(now);
+}

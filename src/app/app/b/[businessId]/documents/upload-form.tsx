@@ -1,0 +1,89 @@
+"use client";
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+import { DOCUMENT_TYPES, type DocumentMime } from "@/lib/documents";
+import { readUploadedDocument, startUpload } from "./actions";
+
+const ACCEPT = Object.keys(DOCUMENT_TYPES).join(",");
+const MAX_SIDE = 2400;
+
+/**
+ * Phone photos are often larger than the AI accepts. Shrink big images in
+ * the browser to a JPEG of at most 2400 px on the long side.
+ */
+async function shrinkIfNeeded(file: File): Promise<File> {
+  if (!file.type.startsWith("image/")) return file;
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) return file;
+  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  if (scale === 1 && file.size <= 4 * 1024 * 1024) return file;
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.85));
+  if (!blob) return file;
+  return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+}
+
+export function UploadForm({ businessId }: { businessId: string }) {
+  const router = useRouter();
+  const input = useRef<HTMLInputElement>(null);
+  const [step, setStep] = useState<"idle" | "uploading" | "reading">("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  async function handle(original: File) {
+    setError(null);
+    if (!(original.type in DOCUMENT_TYPES)) {
+      setError("Upload a PDF or a photo (JPEG, PNG or WebP). iPhone HEIC photos: set the camera to \"Most Compatible\" or share as JPEG.");
+      return;
+    }
+    setStep("uploading");
+    try {
+      const file = await shrinkIfNeeded(original);
+      const start = await startUpload({ businessId, fileName: file.name, mimeType: file.type as DocumentMime, sizeBytes: file.size });
+      if (!start.ok) throw new Error(start.error);
+
+      const supabase = createClient();
+      const { error: upErr } = await supabase.storage
+        .from("documents")
+        .upload(start.path, file, { contentType: file.type, upsert: false });
+      if (upErr) throw new Error("The upload failed. Check your connection and try again.");
+
+      setStep("reading");
+      const read = await readUploadedDocument(start.documentId);
+      if (!read.ok) throw new Error(read.error);
+      router.push(`/app/b/${businessId}/documents/${start.documentId}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setStep("idle");
+      if (input.current) input.current.value = "";
+    }
+  }
+
+  const busy = step !== "idle";
+  return (
+    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+      <h2 className="font-semibold">Add a receipt, bill or invoice</h2>
+      <p className="text-sm text-slate-600">PDF up to 10 MB, or a photo. The AI reads it and you check the details before saving.</p>
+      <label className={`block w-full cursor-pointer rounded-lg border-2 border-dashed border-slate-300 p-6 text-center ${busy ? "opacity-50" : "hover:border-sky-600"}`}>
+        <input
+          ref={input}
+          type="file"
+          accept={ACCEPT}
+          disabled={busy}
+          className="sr-only"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void handle(f);
+          }}
+        />
+        {step === "idle" && "Choose a file or take a photo"}
+        {step === "uploading" && "Uploading…"}
+        {step === "reading" && "Reading the document… this takes a few seconds"}
+      </label>
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+    </div>
+  );
+}

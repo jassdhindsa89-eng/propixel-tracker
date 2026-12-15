@@ -30,6 +30,7 @@ select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 select public.create_business('Pro Pixel IT Ltd', 'corporation', 'BC') as biz_a \gset
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
 select public.create_business('Other Firm Inc', 'corporation', 'ON') as biz_b \gset
+select set_config('test.biz_a', :'biz_a', false);
 
 -- 3. B cannot see, change or join A's business -----------------------------
 select pg_temp.check((select count(*) from public.businesses) = 1, 'B sees only its own business');
@@ -109,5 +110,115 @@ select pg_temp.check((select hst from public.tax_rate_on('NS', '2025-03-31')) = 
 select pg_temp.check((select hst from public.tax_rate_on('NS', '2025-04-01')) = 0.14, 'NS HST 14% from 2025-04-01');
 select pg_temp.check((select pst from public.tax_rate_on('BC', '2026-12-15')) = 0.07, 'BC PST 7%');
 select pg_temp.check((select count(distinct province) from public.tax_rates) = 13, 'all 13 provinces and territories have a rate');
+
+
+-- 9. Documents --------------------------------------------------------------
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+insert into public.documents (business_id, file_name, mime_type, size_bytes, storage_path)
+  values (:'biz_a', 'receipt.pdf', 'application/pdf', 1000, 'attacker/chosen')
+  returning id as doc_a, storage_path as path_a \gset
+select pg_temp.check(:'path_a' = :'biz_a' || '/' || :'doc_a', 'storage path is derived from business and document id');
+
+-- A uploads the file for its document.
+insert into storage.objects (bucket_id, name) values ('documents', :'path_a');
+select pg_temp.check((select count(*) from storage.objects where name = :'path_a') = 1, 'A can upload the file for its own document');
+
+-- A cannot upload to a path with no document row.
+do $$ begin
+  insert into storage.objects (bucket_id, name) values ('documents', gen_random_uuid()::text || '/' || gen_random_uuid()::text);
+  raise exception 'FAIL: upload without a document row';
+exception when insufficient_privilege then
+  raise notice 'ok   cannot upload a file without a document row';
+end $$;
+
+-- Once read, the document no longer accepts a replacement file.
+update public.documents set status = 'needs_review', extracted = '{"total": 1}' where id = :'doc_a';
+delete from storage.objects where name = :'path_a';
+do $$ begin
+  insert into storage.objects (bucket_id, name) select 'documents', storage_path from public.documents limit 1;
+  raise exception 'FAIL: replaced the file after reading';
+exception when insufficient_privilege then
+  raise notice 'ok   cannot replace a file once the document has been read';
+end $$;
+reset role;
+insert into storage.objects (bucket_id, name) values ('documents', :'path_a');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+
+-- Immutable columns.
+update public.documents set business_id = :'biz_b', file_name = 'x.pdf' where id = :'doc_a';
+reset role;
+select pg_temp.check(
+  (select business_id = :'biz_a' and file_name = 'receipt.pdf' from public.documents where id = :'doc_a'),
+  'a document cannot be moved to another business or renamed'
+);
+
+-- B cannot see, change, delete or download A's document.
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from public.documents) = 0, 'B cannot see A''s documents');
+select pg_temp.check((select count(*) from storage.objects where name = :'path_a') = 0, 'B cannot see A''s files');
+update public.documents set confirmed = '{"total": 999}' where id = :'doc_a';
+delete from public.documents where id = :'doc_a';
+delete from storage.objects where name = :'path_a';
+reset role;
+select pg_temp.check((select confirmed is null from public.documents where id = :'doc_a'), 'B cannot edit A''s document');
+select pg_temp.check((select count(*) from storage.objects where name = :'path_a') = 1, 'B cannot delete A''s file');
+
+reset role;
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+do $$ begin
+  insert into public.documents (business_id, file_name, mime_type, size_bytes)
+    values (current_setting('test.biz_a')::uuid, 'evil.pdf', 'application/pdf', 1);
+  raise exception 'FAIL: B created a document in A''s business';
+exception when insufficient_privilege then
+  raise notice 'ok   B cannot add a document to A''s business';
+end $$;
+reset role;
+
+-- Document rules.
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+do $$ begin
+  insert into public.documents (business_id, file_name, mime_type, size_bytes)
+    values (current_setting('test.biz_a')::uuid, 'virus.exe', 'application/x-msdownload', 1);
+  raise exception 'FAIL: accepted an .exe';
+exception when check_violation then
+  raise notice 'ok   only PDF and image files are accepted';
+end $$;
+do $$ begin
+  insert into public.documents (business_id, file_name, mime_type, size_bytes, status)
+    values (current_setting('test.biz_a')::uuid, 'pre-read.pdf', 'application/pdf', 1, 'confirmed');
+  raise exception 'FAIL: inserted an already confirmed document';
+exception when insufficient_privilege then
+  raise notice 'ok   new documents start as uploaded';
+end $$;
+reset role;
+
+-- 10. AI usage log ------------------------------------------------------------
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+insert into public.ai_usage (business_id, document_id, model, input_tokens, output_tokens)
+  values (:'biz_a', :'doc_a', 'claude-opus-5-5', 1200, 300);
+do $$ begin
+  delete from public.ai_usage;
+  raise exception 'FAIL: deleted AI usage';
+exception when insufficient_privilege then
+  raise notice 'ok   users cannot delete AI usage';
+end $$;
+do $$ begin
+  update public.ai_usage set input_tokens = 0;
+  raise exception 'FAIL: edited AI usage';
+exception when insufficient_privilege then
+  raise notice 'ok   users cannot edit AI usage';
+end $$;
+reset role;
+select pg_temp.check((select input_tokens from public.ai_usage where business_id = :'biz_a') = 1200, 'AI usage cannot be edited or deleted by users');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from public.ai_usage) = 0, 'B cannot see A''s AI usage');
+do $$ begin
+  insert into public.ai_usage (business_id, model) values (current_setting('test.biz_a')::uuid, 'x');
+  raise exception 'FAIL: B logged usage against A';
+exception when insufficient_privilege then
+  raise notice 'ok   B cannot log AI usage against A''s business';
+end $$;
+reset role;
+select pg_temp.check((select ai_enabled from public.businesses where id = :'biz_a'), 'AI reading is on by default');
 
 \echo 'ALL DATABASE TESTS PASSED'
