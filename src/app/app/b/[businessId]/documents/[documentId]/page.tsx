@@ -41,6 +41,12 @@ async function Review({ params }: { params: Params }) {
 
   const x = doc.extracted as Extraction | null;
   const defaults = doc.confirmed ? fromConfirmed(doc.confirmed as ConfirmedDocument) : formDefaults(x);
+  // An invoice this business issued belongs in Invoices, not in expenses.
+  const kind = (doc.confirmed as ConfirmedDocument | null)?.document_kind ?? x?.document_kind;
+  const number = (doc.confirmed as ConfirmedDocument | null)?.document_number ?? x?.document_number ?? "";
+  const { data: inInvoices } = kind === "sales_invoice" && number
+    ? await supabase.from("invoices").select("id").eq("business_id", businessId).eq("invoice_number", number).maybeSingle()
+    : { data: null };
 
   return (
     <main className="mx-auto grid w-full max-w-6xl gap-6 p-6 lg:grid-cols-2">
@@ -59,6 +65,15 @@ async function Review({ params }: { params: Params }) {
       </section>
       <section className="space-y-3 lg:pt-12">
         {doc.error && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{doc.error}</p>}
+        {kind === "sales_invoice" && (
+          <p className="rounded-lg bg-sky-50 p-3 text-sm text-sky-900">
+            {inInvoices ? (
+              <>This invoice is in your invoices. <Link className="font-medium underline" href={`/app/b/${businessId}/invoices/${inInvoices.id}`}>Open invoice {number}</Link></>
+            ) : (
+              <>This looks like an invoice you sent. <Link className="font-medium underline" href={`/app/b/${businessId}/invoices/new?from=${doc.id}`}>Add it to Invoices</Link> to track what the client owes. The client is created for you.</>
+            )}
+          </p>
+        )}
         {x?.confidence === "low" && !doc.confirmed && (
           <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">The AI wasn&apos;t confident about this one. Check every field.</p>
         )}

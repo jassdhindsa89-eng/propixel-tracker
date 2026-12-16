@@ -3,7 +3,7 @@ import Link from "next/link";
 import { loadBusiness } from "@/lib/page-business";
 import { AGING, agingBucket, invoiceState } from "@/lib/invoices";
 import { money } from "@/lib/format";
-import { PlusIcon } from "@/components/icons";
+import { PlusIcon, UploadIcon } from "@/components/icons";
 import { InvoiceList, type InvoiceRow } from "./invoice-list";
 
 type Props = PageProps<"/app/b/[businessId]/invoices">;
@@ -35,9 +35,14 @@ async function Invoices({ params, searchParams }: Pick<Props, "params" | "search
           <h1 className="text-2xl font-semibold">Invoices</h1>
           <p className="text-slate-600">Bill clients and track who owes you.</p>
         </div>
-        <Link href={`${base}/new`} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 font-semibold text-white shadow-sm transition hover:bg-sky-800">
-          <PlusIcon /> New invoice
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link href={`${base}/import`} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
+            <UploadIcon /> Import from PDF
+          </Link>
+          <Link href={`${base}/new`} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 font-semibold text-white shadow-sm transition hover:bg-sky-800">
+            <PlusIcon /> New invoice
+          </Link>
+        </div>
       </header>
 
       <section className="rounded-xl border border-slate-200 bg-white p-4">

@@ -21,6 +21,9 @@ async function Invoice({ params }: { params: Params }) {
     .select("*, clients(name, email, address), invoice_lines(id, position, description, quantity, unit_price_cents, pst_applies, amount_cents), invoice_payments(id, paid_on, amount_cents, method, note)")
     .eq("id", invoiceId).eq("business_id", businessId).single();
   if (!inv) notFound();
+  // The PDF this invoice was imported from, if any.
+  const { data: original } = await supabase.from("documents").select("id").eq("business_id", businessId).eq("status", "confirmed")
+    .eq("confirmed->>document_kind", "sales_invoice").eq("confirmed->>document_number", inv.invoice_number).limit(1).maybeSingle();
   const client = Array.isArray(inv.clients) ? inv.clients[0] : inv.clients;
   const lines = [...(inv.invoice_lines ?? [])].sort((a, b) => a.position - b.position);
   const payments = [...(inv.invoice_payments ?? [])].sort((a, b) => (a.paid_on < b.paid_on ? -1 : 1));
@@ -41,6 +44,9 @@ async function Invoice({ params }: { params: Params }) {
         <div className="flex flex-wrap gap-2">
           {inv.status === "draft" && (
             <Link href={`/app/b/${businessId}/invoices/${invoiceId}/edit`} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium transition hover:border-sky-600">Edit</Link>
+          )}
+          {original && (
+            <Link href={`/app/b/${businessId}/documents/${original.id}`} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium transition hover:border-sky-600">Original PDF</Link>
           )}
           <PrintButton />
           <InvoiceActions businessId={businessId} invoiceId={invoiceId} status={inv.status} number={inv.invoice_number} />

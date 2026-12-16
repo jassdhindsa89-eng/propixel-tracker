@@ -73,6 +73,7 @@ describe("formDefaults", () => {
   it("turns the AI reading into form values", () => {
     const x: Extraction = {
       document_kind: "bill", vendor: "Telus", vendor_tax_number: "", customer: "", document_number: "A1",
+      customer_address: "", customer_province: "", customer_email: "", customer_phone: "", line_items: [],
       document_date: "2026-11-30", due_date: "not a date", description: "Mobile", currency: "cad",
       subtotal: 80, gst: 4, hst: null, pst: 5.6, qst: null, tip: null, total: 89.6,
       payment_method: "", category: "Phone & internet", confidence: "high", review_notes: "",
