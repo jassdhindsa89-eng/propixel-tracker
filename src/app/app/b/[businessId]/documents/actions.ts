@@ -151,7 +151,7 @@ export async function confirmDocument(documentId: string, _prev: ConfirmState, f
     .select("business_id")
     .single();
   if (error || !data) return { error: "Could not save. The document may have been removed." };
-  revalidatePath(`/app/b/${data.business_id}/documents`);
+  for (const p of ["", "/documents", "/expenses", "/reports"]) revalidatePath(`/app/b/${data.business_id}${p}`);
   redirect(`/app/b/${data.business_id}/documents`);
 }
 
@@ -163,6 +163,6 @@ export async function deleteDocument(documentId: string): Promise<void> {
   // File first: the storage policy needs the row to exist.
   await supabase.storage.from("documents").remove([doc.storage_path]);
   await supabase.from("documents").delete().eq("id", documentId);
-  revalidatePath(`/app/b/${doc.business_id}/documents`);
+  for (const p of ["", "/documents", "/expenses", "/reports"]) revalidatePath(`/app/b/${doc.business_id}${p}`);
   redirect(`/app/b/${doc.business_id}/documents`);
 }

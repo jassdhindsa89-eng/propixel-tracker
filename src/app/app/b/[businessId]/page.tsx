@@ -103,9 +103,15 @@ async function Overview({ params }: { params: Params }) {
           </ul>
         </div>
         <div className="space-y-3">
-          <h2 className="font-semibold">Coming next</h2>
+          <Link href={`${base}/reports`} className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:-translate-y-0.5 hover:border-sky-600 hover:shadow-sm">
+            <ChartIcon className="mt-0.5 shrink-0 text-sky-700" />
+            <div>
+              <div className="font-medium">Reports</div>
+              <div className="text-sm text-slate-600">Charts, category summary, GST credits, Excel download.</div>
+            </div>
+          </Link>
+          <h2 className="pt-2 font-semibold">Coming next</h2>
           {[
-            { icon: ChartIcon, title: "Expenses and charts", text: "Ledger, category summary, GST credits and Excel export." },
             { icon: InvoiceIcon, title: "Invoices", text: "Send invoices, track who owes you, profit and GST return." },
             { icon: CarIcon, title: "Mileage", text: "CRA mileage log and the vehicle deduction." },
           ].map(({ icon: Icon, title, text }) => (

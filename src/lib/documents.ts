@@ -78,13 +78,13 @@ export function toCents(dollars: number | null | undefined): number | null {
   return Math.round(dollars * 100);
 }
 
-const isoDate = z
+export const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use the format YYYY-MM-DD.")
   .refine((s) => !Number.isNaN(Date.parse(s + "T00:00:00Z")), "That date doesn't exist.");
 
 /** Parses "12.34", "$1,234.50" or "" from a form field into cents. */
-const money = z
+export const moneyField = z
   .string()
   .trim()
   .transform((s, ctx) => {
@@ -108,13 +108,13 @@ export const ConfirmedDocument = z.object({
   due_date: z.union([z.literal(""), isoDate]),
   description: z.string().trim().max(200),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Use a 3-letter currency code."),
-  subtotal_cents: money,
-  gst_cents: money,
-  hst_cents: money,
-  pst_cents: money,
-  qst_cents: money,
-  tip_cents: money,
-  total_cents: money.refine((c) => c !== null, "Enter the total."),
+  subtotal_cents: moneyField,
+  gst_cents: moneyField,
+  hst_cents: moneyField,
+  pst_cents: moneyField,
+  qst_cents: moneyField,
+  tip_cents: moneyField,
+  total_cents: moneyField.refine((c) => c !== null, "Enter the total."),
   payment_method: z.string().trim().max(60),
   category: z.enum(CATEGORIES),
   notes: z.string().trim().max(500),

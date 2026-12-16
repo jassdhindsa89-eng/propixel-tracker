@@ -221,4 +221,54 @@ end $$;
 reset role;
 select pg_temp.check((select ai_enabled from public.businesses where id = :'biz_a'), 'AI reading is on by default');
 
+-- 11. Expenses -------------------------------------------------------------
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+-- Confirming a receipt puts it in the ledger; editing it updates the row.
+update public.documents set status = 'confirmed', confirmed =
+  '{"document_kind":"receipt","vendor":"GoDaddy","document_date":"2026-10-29","category":"Software & subscriptions","currency":"CAD","subtotal_cents":5647,"gst_cents":282,"hst_cents":null,"pst_cents":396,"qst_cents":null,"tip_cents":null,"total_cents":6325,"description":"","payment_method":"","notes":""}'
+  where id = :'doc_a';
+select pg_temp.check((select total_cents from public.expenses where document_id = :'doc_a') = 6325, 'a confirmed receipt appears in the ledger');
+update public.documents set confirmed = jsonb_set(confirmed, '{total_cents}', '7000') where id = :'doc_a';
+select pg_temp.check((select total_cents from public.expenses where document_id = :'doc_a') = 7000, 'editing the receipt updates the ledger');
+
+-- Document rows can't be changed or removed directly, or faked.
+update public.expenses set total_cents = 1 where document_id = :'doc_a';
+delete from public.expenses where document_id = :'doc_a';
+select pg_temp.check((select total_cents from public.expenses where document_id = :'doc_a') = 7000, 'ledger rows from documents cannot be edited or deleted directly');
+do $$ begin
+  insert into public.expenses (business_id, document_id, source, expense_date, vendor, category, total_cents)
+    select business_id, id, 'document', '2026-01-01', 'Fake', 'Other', 1 from public.documents limit 1;
+  raise exception 'FAIL: inserted a document-linked expense';
+exception when insufficient_privilege or unique_violation then
+  raise notice 'ok   users cannot write document-linked expenses';
+end $$;
+
+-- Manual rows: A can add, edit and delete its own.
+insert into public.expenses (business_id, source, expense_date, vendor, category, gst_cents, total_cents)
+  values (:'biz_a', 'manual', '2026-11-02', 'Staples', 'Office supplies', 100, 2100) returning id as exp_a \gset
+update public.expenses set business_id = :'biz_b', total_cents = 2200 where id = :'exp_a';
+select pg_temp.check((select business_id = :'biz_a' and total_cents = 2200 from public.expenses where id = :'exp_a'), 'manual expense editable but cannot move business');
+
+-- B cannot see, change, delete or add to A's ledger.
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from public.expenses) = 0, 'B cannot see A''s expenses');
+update public.expenses set total_cents = 1 where id = :'exp_a';
+delete from public.expenses where id = :'exp_a';
+do $$ begin
+  insert into public.expenses (business_id, source, expense_date, vendor, category, total_cents)
+    values (current_setting('test.biz_a')::uuid, 'manual', '2026-01-01', 'Evil', 'Other', 1);
+  raise exception 'FAIL: B added an expense to A';
+exception when insufficient_privilege then
+  raise notice 'ok   B cannot add expenses to A''s business';
+end $$;
+reset role;
+select pg_temp.check((select total_cents from public.expenses where id = :'exp_a') = 2200, 'B cannot edit or delete A''s expenses');
+
+-- Un-confirming or turning it into a sales invoice removes it; deleting the document removes it.
+update public.documents set confirmed = jsonb_set(confirmed, '{document_kind}', '"sales_invoice"') where id = :'doc_a';
+select pg_temp.check((select count(*) from public.expenses where document_id = :'doc_a') = 0, 'a sales invoice is not an expense');
+update public.documents set confirmed = jsonb_set(confirmed, '{document_kind}', '"receipt"') where id = :'doc_a';
+delete from public.documents where id = :'doc_a';
+select pg_temp.check((select count(*) from public.expenses where document_id = :'doc_a') = 0, 'deleting the document removes its ledger row');
+
 \echo 'ALL DATABASE TESTS PASSED'
