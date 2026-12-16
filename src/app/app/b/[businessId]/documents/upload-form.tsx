@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { DOCUMENT_TYPES, type DocumentMime } from "@/lib/documents";
+import { UploadIcon } from "@/components/icons";
 import { readUploadedDocument, startUpload } from "./actions";
 
 const ACCEPT = Object.keys(DOCUMENT_TYPES).join(",");
@@ -32,6 +33,7 @@ export function UploadForm({ businessId }: { businessId: string }) {
   const input = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<"idle" | "uploading" | "reading">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
 
   async function handle(original: File) {
     setError(null);
@@ -63,11 +65,27 @@ export function UploadForm({ businessId }: { businessId: string }) {
   }
 
   const busy = step !== "idle";
+  const steps = [["uploading", "Upload"], ["reading", "AI reads it"], ["review", "You check it"]] as const;
+  const at = step === "uploading" ? 0 : step === "reading" ? 1 : -1;
   return (
     <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-      <h2 className="font-semibold">Add a receipt, bill or invoice</h2>
-      <p className="text-sm text-slate-600">PDF up to 10 MB, or a photo. The AI reads it and you check the details before saving.</p>
-      <label className={`block w-full cursor-pointer rounded-lg border-2 border-dashed border-slate-300 p-6 text-center ${busy ? "opacity-50" : "hover:border-sky-600"}`}>
+      <div>
+        <h2 className="font-semibold">Add a receipt, bill or invoice</h2>
+        <p className="text-sm text-slate-600">PDF up to 10 MB, or a photo. The AI reads it and you check the details before saving.</p>
+      </div>
+      <label
+        onDragOver={(e) => { e.preventDefault(); if (!busy) setDragging(true); }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragging(false);
+          const f = e.dataTransfer.files?.[0];
+          if (f && !busy) void handle(f);
+        }}
+        className={`flex w-full cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-8 text-center transition ${
+          busy ? "cursor-wait border-sky-300 bg-sky-50/50" : dragging ? "scale-[1.01] border-sky-600 bg-sky-50" : "border-slate-300 hover:border-sky-600 hover:bg-slate-50"
+        }`}
+      >
         <input
           ref={input}
           type="file"
@@ -79,10 +97,28 @@ export function UploadForm({ businessId }: { businessId: string }) {
             if (f) void handle(f);
           }}
         />
-        {step === "idle" && "Choose a file or take a photo"}
-        {step === "uploading" && "Uploading…"}
-        {step === "reading" && "Reading the document… this takes a few seconds"}
+        {busy ? (
+          <span className="size-8 animate-spin rounded-full border-[3px] border-sky-200 border-t-sky-700" aria-hidden="true" />
+        ) : (
+          <span className="grid size-12 place-items-center rounded-full bg-sky-50 text-sky-700"><UploadIcon width={24} height={24} /></span>
+        )}
+        <span className="font-medium" aria-live="polite">
+          {step === "idle" && (dragging ? "Drop it here" : "Drop a file here, or tap to choose one")}
+          {step === "uploading" && "Uploading…"}
+          {step === "reading" && "Reading the document… this takes a few seconds"}
+        </span>
+        {!busy && <span className="text-sm text-slate-500">On a phone you can take a photo</span>}
       </label>
+      {busy && (
+        <ol className="flex items-center gap-2 text-xs" aria-label="Progress">
+          {steps.map(([key, label], i) => (
+            <li key={key} className="flex flex-1 items-center gap-2">
+              <span className={`h-1.5 flex-1 rounded-full transition-colors duration-500 ${i < at ? "bg-sky-700" : i === at ? "animate-pulse bg-sky-400" : "bg-slate-200"}`} />
+              <span className={i <= at ? "text-slate-700" : "text-slate-400"}>{label}</span>
+            </li>
+          ))}
+        </ol>
+      )}
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     </div>
   );
