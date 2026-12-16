@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { DOCUMENT_TYPES, type DocumentMime } from "@/lib/documents";
 import { UploadIcon } from "@/components/icons";
-import { readUploadedDocument, startUpload } from "./actions";
+import { cancelUpload, readUploadedDocument, startUpload } from "./actions";
 
 const ACCEPT = Object.keys(DOCUMENT_TYPES).join(",");
 const MAX_SIDE = 2400;
@@ -36,6 +36,22 @@ export function UploadForm({ businessId, mode = "document" }: { businessId: stri
   const [step, setStep] = useState<"idle" | "uploading" | "reading">("idle");
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  // Each upload gets a number; cancelling bumps it so a late answer is ignored.
+  const run = useRef(0);
+  const current = useRef<string | null>(null);
+
+  function reset() {
+    setStep("idle");
+    if (input.current) input.current.value = "";
+  }
+  function cancel() {
+    run.current++;
+    const id = current.current;
+    current.current = null;
+    reset();
+    setError(null);
+    if (id) void cancelUpload(id);
+  }
 
   async function handle(original: File) {
     setError(null);
@@ -44,25 +60,38 @@ export function UploadForm({ businessId, mode = "document" }: { businessId: stri
       return;
     }
     setStep("uploading");
+    const mine = ++run.current;
+    const stale = () => mine !== run.current;
     try {
       const file = await shrinkIfNeeded(original);
       const start = await startUpload({ businessId, fileName: file.name, mimeType: file.type as DocumentMime, sizeBytes: file.size });
       if (!start.ok) throw new Error(start.error);
+      if (stale()) { void cancelUpload(start.documentId); return; }
+      current.current = start.documentId;
 
       const supabase = createClient();
       const { error: upErr } = await supabase.storage
         .from("documents")
         .upload(start.path, file, { contentType: file.type, upsert: false });
+      if (stale()) return;
       if (upErr) throw new Error("The upload failed. Check your connection and try again.");
 
       setStep("reading");
-      const read = await readUploadedDocument(start.documentId, forInvoice ? "sales_invoice" : undefined);
+      const read = await Promise.race([
+        readUploadedDocument(start.documentId, forInvoice ? "sales_invoice" : undefined),
+        new Promise<{ ok: false; error: string }>((r) =>
+          setTimeout(() => r({ ok: false, error: "Reading took too long. Open it from Documents to enter the details yourself, or try again." }), 120_000),
+        ),
+      ]);
+      if (stale()) return;
+      current.current = null;
       if (!read.ok) throw new Error(read.error);
       router.push(forInvoice ? `/app/b/${businessId}/invoices/new?from=${start.documentId}` : `/app/b/${businessId}/documents/${start.documentId}`);
     } catch (e) {
+      if (stale()) return;
+      current.current = null;
       setError(e instanceof Error ? e.message : "Something went wrong.");
-      setStep("idle");
-      if (input.current) input.current.value = "";
+      reset();
     }
   }
 
@@ -124,6 +153,13 @@ export function UploadForm({ businessId, mode = "document" }: { businessId: stri
             </li>
           ))}
         </ol>
+      )}
+      {busy && (
+        <div className="flex justify-end">
+          <button type="button" onClick={cancel} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:border-red-400 hover:text-red-700">
+            Cancel
+          </button>
+        </div>
       )}
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
     </div>
