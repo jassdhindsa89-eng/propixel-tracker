@@ -74,6 +74,12 @@ export function InvoiceEditor({
     else { setError(res.error ?? "Could not save."); setFields(res.fieldErrors ?? {}); }
   }
   const err = (k: string) => fields[k] && <span className="text-xs text-red-700">{fields[k]}</span>;
+  const bad = (k: string) => (fields[k] ? "border-red-400 ring-1 ring-red-300" : "");
+  // Every problem, in plain words, so the red box never hides which field is wrong.
+  const problems = Object.entries(fields).map(([k, m]) => {
+    const line = /^lines\.(\d+)\./.exec(k);
+    return line ? `Line ${Number(line[1]) + 1}: ${m}` : k.startsWith("client.") ? `New client: ${m}` : m;
+  });
 
   return (
     <div className="space-y-6">
@@ -134,11 +140,17 @@ export function InvoiceEditor({
             <li key={i} className="grid gap-2 px-4 py-3 md:grid-cols-[1fr_6rem_8rem_8rem_auto_2rem] md:items-center md:gap-3">
               <div>
                 <input aria-label={`Line ${i + 1} description`} placeholder="e.g. Managed IT services, December" value={l.description}
-                  onChange={(e) => setLine(i, { description: e.target.value })} maxLength={500} className={input} />
+                  onChange={(e) => setLine(i, { description: e.target.value })} maxLength={500} className={`${input} ${bad(`lines.${i}.description`)}`} />
                 {err(`lines.${i}.description`)}
               </div>
-              <input aria-label={`Line ${i + 1} quantity`} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} className={`${input} text-right`} />
-              <input aria-label={`Line ${i + 1} price`} inputMode="decimal" placeholder="0.00" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} className={`${input} text-right`} />
+              <div>
+                <input aria-label={`Line ${i + 1} quantity`} aria-invalid={!!fields[`lines.${i}.quantity`]} inputMode="decimal" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} className={`${input} text-right ${bad(`lines.${i}.quantity`)}`} />
+                {err(`lines.${i}.quantity`)}
+              </div>
+              <div>
+                <input aria-label={`Line ${i + 1} price`} aria-invalid={!!fields[`lines.${i}.unit_price_cents`]} inputMode="decimal" placeholder="0.00" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} className={`${input} text-right ${bad(`lines.${i}.unit_price_cents`)}`} />
+                {err(`lines.${i}.unit_price_cents`)}
+              </div>
               <span className="text-right tabular-nums">{money(Math.round(num(l.quantity) * num(l.unit_price) * 100))}</span>
               {hasPst ? (
                 <label className="flex items-center gap-1 text-sm" title={`Charge ${rate.qst ? "QST" : "PST"} on this line`}>
@@ -175,7 +187,7 @@ export function InvoiceEditor({
       </section>
 
       <label className="block space-y-1 text-sm"><span>Notes on the invoice (optional)</span>
-        <textarea value={v.notes} onChange={(e) => set("notes", e.target.value)} maxLength={1000} rows={3} className={input} /></label>
+        <textarea value={v.notes} onChange={(e) => set("notes", e.target.value)} maxLength={1000} rows={3} className={input} />{err("notes")}</label>
 
       {!invoiceId && (
         <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
@@ -186,7 +198,12 @@ export function InvoiceEditor({
           </span>
         </label>
       )}
-      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {error && (
+        <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+          <p>{error}</p>
+          {problems.length > 0 && <ul className="mt-1 list-disc pl-5">{problems.map((m, i) => <li key={i}>{m}</li>)}</ul>}
+        </div>
+      )}
       <button onClick={save} disabled={busy} className="rounded-lg bg-sky-700 px-5 py-2.5 font-semibold text-white transition hover:bg-sky-800 disabled:opacity-50">
         {busy ? "Saving…" : markSent ? "Save as sent" : "Save draft"}
       </button>
