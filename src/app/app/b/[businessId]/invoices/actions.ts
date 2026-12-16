@@ -5,6 +5,10 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { isoDate, moneyField, type ConfirmedDocument } from "@/lib/documents";
 import { ClientInput, InvoiceInput } from "@/lib/invoices";
+import { loadInvoiceDoc, longDate, pdfFileName } from "@/lib/invoice-doc";
+import { invoicePdf } from "@/lib/pdf/invoice-pdf";
+import { escapeHtml, senderFor, sendEmail } from "@/lib/email";
+import { money } from "@/lib/format";
 
 const Id = z.uuid();
 export type FormState = { error?: string; fieldErrors?: Record<string, string>; ok?: number; id?: string };
@@ -184,4 +188,73 @@ export async function deletePayment(businessId: string, invoiceId: string, payme
   await supabase.from("invoice_payments").delete().eq("id", paymentId).eq("business_id", businessId);
   refresh(businessId);
   revalidatePath(`/app/b/${businessId}/invoices/${invoiceId}`);
+}
+
+/** Emails a business can send per day, to limit damage from a stolen login. */
+const DAILY_EMAILS = 50;
+
+const emailList = (max: number) =>
+  z
+    .string()
+    .transform((s) => s.split(/[,;\s]+/).map((e) => e.trim()).filter(Boolean))
+    .pipe(z.array(z.email("Check the email addresses.").max(200)).max(max, `At most ${max} addresses.`));
+const EmailForm = z.object({
+  to: emailList(5).refine((a) => a.length > 0, "Enter the client's email."),
+  cc: emailList(5),
+  subject: z.string().trim().min(1, "Enter a subject.").max(200),
+  message: z.string().trim().max(4000),
+});
+
+const SENDER_ERRORS = {
+  not_configured: "Email sending isn't set up yet.",
+  no_email: "Add your business email in Business details first. Invoices are sent from that address.",
+  unverified: "Your email domain isn't verified for sending yet, so invoices can't be sent from your address.",
+} as const;
+
+/** Emails the invoice PDF to the client from the business's own address, then marks a draft as sent. */
+export async function sendInvoiceEmail(businessId: string, invoiceId: string, _prev: FormState, form: FormData): Promise<FormState> {
+  if (!Id.safeParse(businessId).success || !Id.safeParse(invoiceId).success) return { error: "Not found." };
+  const { supabase, userId } = await requireUser();
+  const parsed = EmailForm.safeParse({
+    to: String(form.get("to") ?? ""), cc: String(form.get("cc") ?? ""),
+    subject: String(form.get("subject") ?? ""), message: String(form.get("message") ?? ""),
+  });
+  if (!parsed.success) return { error: "Some fields need fixing.", fieldErrors: issuesToFields(parsed.error.issues) };
+  const v = parsed.data;
+
+  const doc = await loadInvoiceDoc(supabase, businessId, invoiceId);
+  if (!doc) return { error: "Not found." };
+  if (doc.invoice.status === "void") return { error: "A void invoice can't be sent." };
+  const sender = senderFor(doc.business.name, doc.business.email);
+  if (!sender.ok) return { error: SENDER_ERRORS[sender.reason] };
+
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { count } = await supabase.from("invoice_emails").select("id", { count: "exact", head: true }).eq("business_id", businessId).gte("created_at", since);
+  if ((count ?? 0) >= DAILY_EMAILS) return { error: `This business has sent ${DAILY_EMAILS} emails today. Try again tomorrow.` };
+
+  const pdf = await invoicePdf(doc);
+  const i = doc.invoice;
+  const summary = [`Invoice: ${i.number}`, `Amount due: ${money(Math.max(i.balance, 0))}`, `Due: ${longDate(i.due_date)}`];
+  const text = [v.message, "", ...summary, "", "The invoice is attached as a PDF."].join("\n").trim();
+  const html =
+    `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#0f172a">` +
+    (v.message ? `<p>${escapeHtml(v.message).replace(/\n/g, "<br>")}</p>` : "") +
+    `<table style="border-collapse:collapse;margin:16px 0">` +
+    summary.map((l) => { const [k, ...r] = l.split(": "); return `<tr><td style="padding:2px 16px 2px 0;color:#475569">${escapeHtml(k!)}</td><td style="padding:2px 0;font-weight:bold">${escapeHtml(r.join(": "))}</td></tr>`; }).join("") +
+    `</table><p style="color:#475569">The invoice is attached as a PDF.</p></div>`;
+
+  const sent = await sendEmail({
+    from: sender.from, to: v.to, cc: v.cc, replyTo: doc.business.email.trim(), subject: v.subject, text, html,
+    attachment: { filename: pdfFileName(doc), content: pdf },
+  });
+  if (!sent.ok) return { error: "The email service didn't accept the message. Nothing was sent; please try again." };
+
+  await supabase.from("invoice_emails").insert({
+    business_id: businessId, invoice_id: invoiceId, sent_to: v.to.join(", "), cc: v.cc.join(", "),
+    subject: v.subject, provider_id: sent.id.slice(0, 100), created_by: userId,
+  });
+  if (i.status === "draft") await supabase.rpc("set_invoice_status", { p_invoice_id: invoiceId, p_action: "send" });
+  refresh(businessId);
+  revalidatePath(`/app/b/${businessId}/invoices/${invoiceId}`);
+  return { ok: Date.now() };
 }
