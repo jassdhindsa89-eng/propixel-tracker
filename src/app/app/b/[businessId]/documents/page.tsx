@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import type { ConfirmedDocument, Extraction } from "@/lib/documents";
 import { UploadForm } from "./upload-form";
+import { deleteDocument } from "./actions";
 
 const STATUS: Record<string, [string, string]> = {
   uploaded: ["Uploading", "bg-slate-100 text-slate-700"],
@@ -61,7 +62,15 @@ async function Documents({ params }: { params: PageProps<"/app/b/[businessId]/do
             <li key={d.id}>
               {d.status === "needs_review" || d.status === "confirmed" ? (
                 <Link href={`/app/b/${businessId}/documents/${d.id}`} className="block hover:bg-slate-50">{body}</Link>
-              ) : body}
+              ) : (
+                <div className="flex items-center">
+                  <div className="min-w-0 flex-1">{body}</div>
+                  {/* Unfinished or failed uploads can only be removed. */}
+                  <form action={deleteDocument.bind(null, d.id)} className="pr-4">
+                    <button className="text-sm text-red-700 hover:underline">Remove</button>
+                  </form>
+                </div>
+              )}
             </li>
           );
         })}
