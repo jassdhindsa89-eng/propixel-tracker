@@ -48,13 +48,14 @@ const READ_ERRORS: Record<string, string> = {
 export type ReadState = { ok: true } | { ok: false; error: string };
 
 /** Step 3 of an upload (after the browser sent the file): check it and read it. */
-export async function readUploadedDocument(documentId: string): Promise<ReadState> {
+export async function readUploadedDocument(documentId: string, expect?: "sales_invoice"): Promise<ReadState> {
   const { supabase, userId } = await requireUser();
   if (!Id.safeParse(documentId).success) return { ok: false, error: "Document not found." };
+  if (expect !== undefined && expect !== "sales_invoice") return { ok: false, error: "Document not found." };
 
   const { data: doc } = await supabase
     .from("documents")
-    .select("id, business_id, storage_path, mime_type, size_bytes, status, businesses(province, ai_enabled)")
+    .select("id, business_id, storage_path, mime_type, size_bytes, status, businesses(name, province, ai_enabled)")
     .eq("id", documentId)
     .single();
   if (!doc) return { ok: false, error: "Document not found." };
@@ -100,10 +101,12 @@ export async function readUploadedDocument(documentId: string): Promise<ReadStat
         bytes,
         mime,
         {
+          businessName: biz.name,
           province: biz.province,
           rates: { gst: Number(rate?.gst ?? 0), hst: Number(rate?.hst ?? 0), pst: Number(rate?.pst ?? 0), qst: Number(rate?.qst ?? 0) },
         },
         today,
+        expect,
       );
       if (result.inputTokens > 0 || result.ok) {
         await supabase.from("ai_usage").insert({

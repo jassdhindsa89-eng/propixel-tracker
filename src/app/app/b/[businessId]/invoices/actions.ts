@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { isoDate, moneyField } from "@/lib/documents";
+import { isoDate, moneyField, type ConfirmedDocument } from "@/lib/documents";
 import { ClientInput, InvoiceInput } from "@/lib/invoices";
 
 const Id = z.uuid();
@@ -44,13 +44,47 @@ export async function deleteClient(businessId: string, clientId: string): Promis
   refresh(businessId);
 }
 
+/** Extras the editor may send with a new invoice (used when importing a PDF). */
+const SaveExtras = z.object({
+  new_client: ClientInput.nullable().default(null),
+  mark_sent: z.boolean().default(false),
+  source_document_id: z.uuid().nullable().default(null),
+});
+const PLACEHOLDER_ID = "00000000-0000-4000-8000-000000000000";
+
 /** Invoice form arrives as JSON from the editor; validated here like any form. */
 export async function saveInvoice(businessId: string, invoiceId: string | null, input: unknown): Promise<FormState> {
   if (!Id.safeParse(businessId).success || (invoiceId && !Id.safeParse(invoiceId).success)) return { error: "Not found." };
   const { supabase } = await requireUser();
-  const parsed = InvoiceInput.safeParse(input);
+  const raw = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const extras = SaveExtras.safeParse({ new_client: raw.new_client ?? null, mark_sent: raw.mark_sent ?? false, source_document_id: raw.source_document_id ?? null });
+  if (!extras.success) {
+    const f = issuesToFields(extras.error.issues);
+    return { error: "Some fields need fixing.", fieldErrors: Object.fromEntries(Object.entries(f).map(([k, m]) => [k.replace(/^new_client\./, "client."), m])) };
+  }
+  const { new_client, mark_sent, source_document_id } = invoiceId ? { new_client: null, mark_sent: false, source_document_id: null } : extras.data;
+  // Check the invoice itself before creating anything, so a typo doesn't leave a stray client.
+  const parsed = InvoiceInput.safeParse(new_client ? { ...raw, client_id: PLACEHOLDER_ID } : raw);
   if (!parsed.success) return { error: "Some fields need fixing.", fieldErrors: issuesToFields(parsed.error.issues) };
   const v = parsed.data;
+
+  let createdClient: string | null = null;
+  if (new_client) {
+    // Reuse a client with exactly this name rather than making a duplicate.
+    const { data: same } = await supabase.from("clients").select("id").eq("business_id", businessId).ilike("name", new_client.name.replace(/[\\%_]/g, "\\$&")).limit(1);
+    if (same?.[0]) {
+      v.client_id = same[0].id;
+    } else {
+      const { data: c, error: cErr } = await supabase
+        .from("clients")
+        .insert({ ...new_client, province: new_client.province || null, business_id: businessId })
+        .select("id")
+        .single();
+      if (cErr || !c) return { error: "Could not add the client." };
+      v.client_id = createdClient = c.id;
+    }
+  }
+
   const { data, error } = await supabase.rpc("save_invoice", {
     p_business_id: businessId,
     p_invoice_id: invoiceId,
@@ -62,12 +96,56 @@ export async function saveInvoice(businessId: string, invoiceId: string | null, 
     p_lines: v.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit_price_cents: l.unit_price_cents, pst_applies: l.pst_applies })),
   });
   if (error) {
+    if (createdClient) await supabase.from("clients").delete().eq("id", createdClient).eq("business_id", businessId);
     if (error.code === "23505") return { error: "That invoice number is already used.", fieldErrors: { invoice_number: "Already used." } };
     if (error.code === "42501") return { error: "Only draft invoices can be edited." };
     return { error: "Could not save the invoice." };
   }
+  const id = data as string;
+  if (mark_sent) await supabase.rpc("set_invoice_status", { p_invoice_id: id, p_action: "send" });
+  if (source_document_id) await fileSourceDocument(supabase, businessId, source_document_id, id);
   refresh(businessId);
-  return { ok: Date.now(), id: data as string };
+  if (source_document_id) for (const p of ["/documents", "/expenses"]) revalidatePath(`/app/b/${businessId}${p}`);
+  return { ok: Date.now(), id };
+}
+
+/**
+ * Marks the uploaded PDF as an invoice this business issued, so it is kept
+ * with the invoice and never counted as an expense.
+ */
+async function fileSourceDocument(supabase: Awaited<ReturnType<typeof requireUser>>["supabase"], businessId: string, documentId: string, invoiceId: string) {
+  const [{ data: inv }, { data: biz }] = await Promise.all([
+    supabase.from("invoices").select("invoice_number, issue_date, due_date, subtotal_cents, gst_cents, hst_cents, pst_cents, qst_cents, total_cents, clients(name)").eq("id", invoiceId).single(),
+    supabase.from("businesses").select("name, gst_number").eq("id", businessId).single(),
+  ]);
+  if (!inv || !biz) return;
+  const client = Array.isArray(inv.clients) ? inv.clients[0] : inv.clients;
+  const confirmed: ConfirmedDocument = {
+    document_kind: "sales_invoice",
+    vendor: String(biz.name).slice(0, 120),
+    vendor_tax_number: String(biz.gst_number ?? "").slice(0, 40),
+    document_number: inv.invoice_number,
+    document_date: inv.issue_date,
+    due_date: inv.due_date,
+    description: `Invoice to ${client?.name ?? "client"}`.slice(0, 200),
+    currency: "CAD",
+    subtotal_cents: inv.subtotal_cents,
+    gst_cents: inv.gst_cents,
+    hst_cents: inv.hst_cents,
+    pst_cents: inv.pst_cents,
+    qst_cents: inv.qst_cents,
+    tip_cents: null,
+    total_cents: inv.total_cents,
+    payment_method: "",
+    category: "Other",
+    notes: "Imported into Invoices.",
+  };
+  await supabase
+    .from("documents")
+    .update({ status: "confirmed", confirmed })
+    .eq("id", documentId)
+    .eq("business_id", businessId)
+    .in("status", ["needs_review", "confirmed"]);
 }
 
 export async function setInvoiceStatus(businessId: string, invoiceId: string, action: "send" | "void" | "delete"): Promise<void> {

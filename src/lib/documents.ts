@@ -53,6 +53,10 @@ export const Extraction = z.object({
   vendor: z.string().describe("Trading name of the business that issued the document"),
   vendor_tax_number: z.string().describe("GST/HST registration number if printed, else empty string"),
   customer: z.string().describe("Who the document is addressed to, if shown, else empty string"),
+  customer_address: z.string().describe("The customer's street address, city, province and postal code as printed, on one line, else empty string"),
+  customer_province: z.string().describe("Two-letter Canadian province or territory code of the customer's address (e.g. BC), else empty string"),
+  customer_email: z.string().describe("The customer's email if printed, else empty string"),
+  customer_phone: z.string().describe("The customer's phone number if printed, else empty string"),
   document_number: z.string().describe("Receipt or invoice number, else empty string"),
   document_date: z.string().describe("YYYY-MM-DD, or empty string if not visible"),
   due_date: z.string().describe("YYYY-MM-DD for bills and invoices with a due date, else empty string"),
@@ -66,6 +70,16 @@ export const Extraction = z.object({
   tip: z.number().nullable(),
   total: z.number().nullable().describe("Final amount including taxes, tips and fees"),
   payment_method: z.string().describe("Card type and last 4 digits, cash, etc., else empty string"),
+  line_items: z
+    .array(
+      z.object({
+        description: z.string().describe("The item or service, with any detail line printed under it"),
+        quantity: z.number().nullable().describe("Quantity or hours; null if not shown"),
+        unit_price: z.number().nullable().describe("Price per unit or hourly rate before tax; null if not shown"),
+        amount: z.number().nullable().describe("Line amount before tax; null if not shown"),
+      }),
+    )
+    .describe("Each billed line of an invoice the practice issued, in order. Empty array for receipts and bills."),
   category: z.enum(CATEGORIES),
   confidence: z.enum(["high", "medium", "low"]),
   review_notes: z.string().describe("Anything the user should double-check, else empty string"),

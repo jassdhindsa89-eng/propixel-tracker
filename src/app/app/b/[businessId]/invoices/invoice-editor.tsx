@@ -2,50 +2,71 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CloseIcon, PlusIcon } from "@/components/icons";
+import { AlertIcon, CloseIcon, PlusIcon } from "@/components/icons";
 import { addDays, previewTotals } from "@/lib/invoices";
 import { money } from "@/lib/format";
 import type { TaxRate } from "@/lib/tax";
+import { PROVINCES } from "@/lib/business";
+import type { EditorLine as Line, NewClientDraft } from "@/lib/invoice-import";
 import { saveInvoice } from "./actions";
 
 type Client = { id: string; name: string; province: string | null };
-type Line = { description: string; quantity: string; unit_price: string; pst_applies: boolean };
 export type EditorInitial = {
   client_id: string; invoice_number: string; issue_date: string; due_date: string; notes: string; lines: Line[];
 };
+/** Set when the invoice comes from an uploaded PDF. Amounts in cents. */
+export type ImportInfo = { sourceDocumentId: string | null; printed: { subtotal: number | null; tax: number | null; total: number | null } };
+
+const NEW = "__new";
+const emptyClient: NewClientDraft = { name: "", email: "", address: "", province: "", notes: "" };
 
 const input = "w-full rounded-lg border border-slate-300 px-3 py-2 transition focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/20";
 const pct = (r: number) => +(r * 100).toFixed(3);
 const num = (s: string) => { const n = Number(s.replace(/[$,\s]/g, "")); return Number.isFinite(n) ? n : 0; };
 
 export function InvoiceEditor({
-  businessId, invoiceId, clients, initial, rates, businessProvince, termsDays,
+  businessId, invoiceId, clients, initial, rates, businessProvince, termsDays, newClient, importInfo,
 }: {
   businessId: string; invoiceId: string | null; clients: Client[]; initial: EditorInitial;
   rates: Record<string, TaxRate>; businessProvince: string; termsDays: number;
+  /** Starting details for a client that doesn't exist yet (new invoices only). */
+  newClient?: NewClientDraft | null; importInfo?: ImportInfo;
 }) {
   const router = useRouter();
-  const [v, setV] = useState(initial);
+  const startNew = !invoiceId && (!!newClient || clients.length === 0);
+  const [v, setV] = useState(startNew ? { ...initial, client_id: NEW } : initial);
+  const [nc, setNc] = useState<NewClientDraft>(newClient ?? emptyClient);
+  const [markSent, setMarkSent] = useState(!!importInfo);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const set = <K extends keyof EditorInitial>(k: K, val: EditorInitial[K]) => setV((s) => ({ ...s, [k]: val }));
   const setLine = (i: number, patch: Partial<Line>) => set("lines", v.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
+  const isNew = v.client_id === NEW;
   const client = clients.find((c) => c.id === v.client_id);
-  const province = client?.province || businessProvince;
+  const clientProvince = isNew ? nc.province : client?.province;
+  const province = clientProvince || businessProvince;
   const rate = useMemo(() => rates[province] ?? { gst: 0, hst: 0, pst: 0, qst: 0 }, [rates, province]);
   const t = useMemo(
     () => previewTotals(v.lines.map((l) => ({ quantity: num(l.quantity), unitCents: Math.round(num(l.unit_price) * 100), pst: l.pst_applies })), rate),
     [v.lines, rate],
   );
   const hasPst = rate.pst > 0 || rate.qst > 0;
+  const p = importInfo?.printed;
+  const mismatch = p && p.total !== null && Math.abs(p.total - t.total) > 1
+    ? `The PDF's total is ${money(p.total)}${p.tax !== null ? ` with ${money(p.tax)} tax` : ""}, but this works out to ${money(t.total)}. Check the lines, the ${hasPst ? (rate.qst ? "QST" : "PST") + " ticks and the " : ""}client's province.`
+    : null;
 
   async function save() {
     setBusy(true);
     setError(null);
     const res = await saveInvoice(businessId, invoiceId, {
       ...v,
+      client_id: isNew ? "" : v.client_id,
+      new_client: isNew ? nc : null,
+      mark_sent: markSent,
+      source_document_id: importInfo?.sourceDocumentId ?? null,
       lines: v.lines.map((l) => ({ description: l.description, quantity: l.quantity.trim(), unit_price_cents: l.unit_price, pst_applies: hasPst ? l.pst_applies : true })),
     });
     setBusy(false);
@@ -62,6 +83,7 @@ export function InvoiceEditor({
           <select value={v.client_id} onChange={(e) => set("client_id", e.target.value)} className={input}>
             <option value="">Choose a client…</option>
             {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {!invoiceId && <option value={NEW}>+ New client…</option>}
           </select>
           {err("client_id")}
           <Link href={`/app/b/${businessId}/clients`} className="block text-xs text-sky-700 hover:underline">Add or edit clients</Link>
@@ -75,6 +97,32 @@ export function InvoiceEditor({
         <label className="space-y-1 text-sm"><span>Due date</span>
           <input type="date" value={v.due_date} onChange={(e) => set("due_date", e.target.value)} className={input} />{err("due_date")}</label>
       </section>
+
+      {isNew && (
+        <section className="animate-[fade-up_.2s_ease-out] space-y-3 rounded-xl border border-sky-200 bg-sky-50/40 p-4">
+          <div>
+            <h2 className="font-semibold">New client</h2>
+            <p className="text-sm text-slate-600">
+              {newClient?.name ? "Filled in from the invoice. Check it; the client is added when you save." : "The client is added when you save the invoice."}
+            </p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1 text-sm"><span>Name</span>
+              <input value={nc.name} onChange={(e) => setNc({ ...nc, name: e.target.value })} maxLength={120} className={`${input} bg-white`} />{err("client.name")}</label>
+            <label className="space-y-1 text-sm"><span>Email (optional)</span>
+              <input type="email" value={nc.email} onChange={(e) => setNc({ ...nc, email: e.target.value })} maxLength={200} className={`${input} bg-white`} />{err("client.email")}</label>
+            <label className="space-y-1 text-sm"><span>Address (optional)</span>
+              <input value={nc.address} onChange={(e) => setNc({ ...nc, address: e.target.value })} maxLength={300} className={`${input} bg-white`} />{err("client.address")}</label>
+            <label className="space-y-1 text-sm"><span>Province (sets the tax)</span>
+              <select value={nc.province} onChange={(e) => setNc({ ...nc, province: e.target.value })} className={`${input} bg-white`}>
+                <option value="">Same as my business ({businessProvince})</option>
+                {PROVINCES.map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+              </select>{err("client.province")}</label>
+            <label className="space-y-1 text-sm sm:col-span-2"><span>Notes (optional)</span>
+              <input value={nc.notes} onChange={(e) => setNc({ ...nc, notes: e.target.value })} maxLength={500} className={`${input} bg-white`} />{err("client.notes")}</label>
+          </div>
+        </section>
+      )}
 
       <section className="rounded-xl border border-slate-200 bg-white">
         <div className="hidden grid-cols-[1fr_6rem_8rem_8rem_auto_2rem] gap-3 border-b border-slate-100 px-4 py-2 text-sm text-slate-500 md:grid">
@@ -117,15 +165,30 @@ export function InvoiceEditor({
           </dl>
         </div>
         {hasPst && <p className="px-4 pb-3 text-xs text-slate-500">Tick {rate.qst ? "QST" : "PST"} on lines that are taxable. Many services are exempt; goods and software usually are not. Check with your accountant if unsure.</p>}
-        <p className="px-4 pb-4 text-xs text-slate-500">Tax is for {province}{client?.province ? " (the client's province)" : " (your province)"}. The final amounts are worked out when you save.</p>
+        <p className="px-4 pb-4 text-xs text-slate-500">Tax is for {province}{clientProvince ? " (the client's province)" : " (your province)"}. The final amounts are worked out when you save.</p>
+        {mismatch && (
+          <p role="status" className="mx-4 mb-4 flex gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+            <AlertIcon width={18} height={18} className="mt-0.5 shrink-0" />
+            <span>{mismatch}</span>
+          </p>
+        )}
       </section>
 
       <label className="block space-y-1 text-sm"><span>Notes on the invoice (optional)</span>
         <textarea value={v.notes} onChange={(e) => set("notes", e.target.value)} maxLength={1000} rows={3} className={input} /></label>
 
+      {!invoiceId && (
+        <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+          <input type="checkbox" checked={markSent} onChange={(e) => setMarkSent(e.target.checked)} className="mt-0.5 size-4 accent-sky-700" />
+          <span>
+            <span className="font-medium">I already sent this invoice to the client</span>
+            <span className="block text-slate-600">It is saved as sent, so it counts as money owed and as income. Leave this off to keep it as a draft you can still change.</span>
+          </span>
+        </label>
+      )}
       {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <button onClick={save} disabled={busy} className="rounded-lg bg-sky-700 px-5 py-2.5 font-semibold text-white transition hover:bg-sky-800 disabled:opacity-50">
-        {busy ? "Saving…" : "Save draft"}
+        {busy ? "Saving…" : markSent ? "Save as sent" : "Save draft"}
       </button>
     </div>
   );

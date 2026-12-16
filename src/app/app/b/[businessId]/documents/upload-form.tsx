@@ -28,7 +28,9 @@ async function shrinkIfNeeded(file: File): Promise<File> {
   return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
 }
 
-export function UploadForm({ businessId }: { businessId: string }) {
+/** mode "invoice": an invoice this business issued, opened in the invoice editor after reading. */
+export function UploadForm({ businessId, mode = "document" }: { businessId: string; mode?: "document" | "invoice" }) {
+  const forInvoice = mode === "invoice";
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<"idle" | "uploading" | "reading">("idle");
@@ -54,9 +56,9 @@ export function UploadForm({ businessId }: { businessId: string }) {
       if (upErr) throw new Error("The upload failed. Check your connection and try again.");
 
       setStep("reading");
-      const read = await readUploadedDocument(start.documentId);
+      const read = await readUploadedDocument(start.documentId, forInvoice ? "sales_invoice" : undefined);
       if (!read.ok) throw new Error(read.error);
-      router.push(`/app/b/${businessId}/documents/${start.documentId}`);
+      router.push(forInvoice ? `/app/b/${businessId}/invoices/new?from=${start.documentId}` : `/app/b/${businessId}/documents/${start.documentId}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
       setStep("idle");
@@ -65,13 +67,17 @@ export function UploadForm({ businessId }: { businessId: string }) {
   }
 
   const busy = step !== "idle";
-  const steps = [["uploading", "Upload"], ["reading", "AI reads it"], ["review", "You check it"]] as const;
+  const steps = [["uploading", "Upload"], ["reading", "AI reads it"], ["review", forInvoice ? "You check the invoice" : "You check it"]] as const;
   const at = step === "uploading" ? 0 : step === "reading" ? 1 : -1;
   return (
     <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
       <div>
-        <h2 className="font-semibold">Add a receipt, bill or invoice</h2>
-        <p className="text-sm text-slate-600">PDF up to 10 MB, or a photo. The AI reads it and you check the details before saving.</p>
+        <h2 className="font-semibold">{forInvoice ? "Import an invoice you sent" : "Add a receipt, bill or invoice"}</h2>
+        <p className="text-sm text-slate-600">
+          {forInvoice
+            ? "PDF up to 10 MB, or a photo. The AI fills in the client, lines and dates, and you check them before saving. A new client is added for you."
+            : "PDF up to 10 MB, or a photo. The AI reads it and you check the details before saving."}
+        </p>
       </div>
       <label
         onDragOver={(e) => { e.preventDefault(); if (!busy) setDragging(true); }}
