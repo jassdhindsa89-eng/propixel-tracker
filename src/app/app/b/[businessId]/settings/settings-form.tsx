@@ -19,8 +19,6 @@ export function SettingsForm({ businessId, values }: { businessId: string; value
       {f("pst_number", "PST number (BC, SK, MB)", { placeholder: "PST-1234-5678", maxLength: 40 })}
       {f("qst_number", "QST number (Quebec)", { maxLength: 40 })}
       {f("payment_terms_days", "Payment terms (days)", { type: "number", min: 0, max: 365 })}
-      <label className="space-y-1 text-sm sm:col-span-2"><span>Invoice footer (payment instructions, thank-you note)</span>
-        <textarea name="invoice_footer" defaultValue={values.invoice_footer} rows={3} maxLength={1000} placeholder="Pay by e-Transfer to billing@example.ca. Thank you for your business!" className={input} /></label>
       {state.error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{state.error}</p>}
       {state.ok && !pending && <p role="status" className="text-sm text-emerald-700 sm:col-span-2">Saved.</p>}
       <div className="sm:col-span-2"><button disabled={pending} className="rounded-lg bg-sky-700 px-4 py-2.5 font-semibold text-white transition hover:bg-sky-800 disabled:opacity-50">{pending ? "Saving…" : "Save"}</button></div>

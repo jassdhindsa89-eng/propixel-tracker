@@ -410,4 +410,26 @@ exception when foreign_key_violation then
 end $$;
 reset role;
 
+-- 14. Invoice design ---------------------------------------------------------
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+update public.businesses set brand_color = '#0d2a6e', accent_color = '#04a9f9', tagline = 'IT that works',
+  logo_data_url = 'data:image/png;base64,iVBORw0KGgo=' where id = :'biz_a';
+select pg_temp.check((select brand_color from public.businesses where id = :'biz_a') = '#0d2a6e', 'A can set its invoice design');
+do $$ begin
+  update public.businesses set brand_color = 'red' where id = current_setting('test.biz_a')::uuid;
+  raise exception 'FAIL: saved a colour that is not #rrggbb';
+exception when check_violation then
+  raise notice 'ok   brand colours must be #rrggbb';
+end $$;
+do $$ begin
+  update public.businesses set logo_data_url = 'data:text/html;base64,PHNjcmlwdD4=' where id = current_setting('test.biz_a')::uuid;
+  raise exception 'FAIL: saved a logo that is not a PNG or JPEG';
+exception when check_violation then
+  raise notice 'ok   the logo must be a PNG or JPEG data URL';
+end $$;
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+update public.businesses set tagline = 'hijacked', logo_data_url = '' where id = :'biz_a';
+reset role;
+select pg_temp.check((select tagline from public.businesses where id = :'biz_a') = 'IT that works', 'B cannot change A''s invoice design');
+
 \echo 'ALL DATABASE TESTS PASSED'
