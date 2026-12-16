@@ -17,6 +17,8 @@ export type InvoiceDoc = {
     subtotal: number; gst: number; hst: number; pst: number; qst: number; total: number; paid: number; balance: number;
   };
   lines: { description: string; quantity: number; unit: number; amount: number; pstExempt: boolean }[];
+  /** Online card payment link for the balance, when there is one. */
+  payUrl?: string | null;
 };
 
 /** Loads an invoice through RLS, so only members of the business get it. */
@@ -68,4 +70,12 @@ export function longDate(iso: string): string {
 export function pdfFileName(doc: InvoiceDoc): string {
   const clean = (s: string) => s.replace(/[^\w.-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
   return `${clean(doc.invoice.number) || "invoice"}_${clean(doc.client.name) || "client"}.pdf`;
+}
+
+/** The parts of an invoice a payment link needs. */
+export function payInvoiceOf(doc: InvoiceDoc) {
+  return {
+    id: doc.invoice.id, number: doc.invoice.number, status: doc.invoice.status, balance: doc.invoice.balance,
+    clientName: doc.client.name, businessName: doc.business.legal_name || doc.business.name,
+  };
 }

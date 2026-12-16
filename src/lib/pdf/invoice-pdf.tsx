@@ -1,5 +1,5 @@
 import "server-only";
-import { Defs, Document, Font, Image, LinearGradient, Page, Rect, Stop, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { Defs, Document, Font, Image, LinearGradient, Link, Page, Rect, Stop, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
 import { money } from "@/lib/format";
 import { longDate, type InvoiceDoc } from "@/lib/invoice-doc";
 import { DEFAULT_ACCENT, DEFAULT_BRAND, noteLines, paymentBlocks, rateLabel, termsLabel } from "@/lib/invoice-design";
@@ -16,15 +16,15 @@ const W = 532; // Letter width less margins
 const bold = "Helvetica-Bold";
 
 const s = StyleSheet.create({
-  page: { paddingTop: 36, paddingBottom: 64, paddingHorizontal: 40, fontSize: 9.5, fontFamily: "Helvetica", color: ink, lineHeight: 1.45 },
+  page: { paddingTop: 30, paddingBottom: 56, paddingHorizontal: 40, fontSize: 9.5, fontFamily: "Helvetica", color: ink, lineHeight: 1.38 },
   row: { flexDirection: "row", justifyContent: "space-between" },
   muted: { color: muted },
   label: { color: muted, fontFamily: bold, marginBottom: 4 },
   metaRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 2.5 },
   th: { flexDirection: "row", paddingVertical: 6, paddingHorizontal: 8, color: "#ffffff", fontFamily: bold },
-  tr: { flexDirection: "row", paddingVertical: 7, paddingHorizontal: 8, borderBottomWidth: 0.75, borderColor: rule },
+  tr: { flexDirection: "row", paddingVertical: 5, paddingHorizontal: 8, borderBottomWidth: 0.75, borderColor: rule },
   cDesc: { flex: 1, paddingRight: 8 }, cQty: { width: 62, textAlign: "right" }, cNum: { width: 78, textAlign: "right" },
-  tRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 6, borderBottomWidth: 0.75, borderColor: rule },
+  tRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 4.5, borderBottomWidth: 0.75, borderColor: rule },
 });
 
 /** A left-to-right fade from the brand colour to the accent, as a box. */
@@ -66,7 +66,7 @@ function InvoicePdf({ d }: { d: InvoiceDoc }) {
           <View style={{ maxWidth: 300 }}>
             {b.logo_data_url ? (
               // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image has no alt
-              <Image src={b.logo_data_url} style={{ height: 58, maxWidth: 260, objectFit: "contain", objectPositionX: 0, marginBottom: 10 }} />
+              <Image src={b.logo_data_url} style={{ height: 52, maxWidth: 240, objectFit: "contain", objectPositionX: 0, marginBottom: 8 }} />
             ) : null}
             <Text style={{ fontFamily: bold, color: brand, fontSize: b.logo_data_url ? 10.5 : 16, marginBottom: 2 }}>{b.legal_name || b.name}</Text>
             {b.address ? <Text style={s.muted}>{b.address}</Text> : null}
@@ -81,7 +81,7 @@ function InvoicePdf({ d }: { d: InvoiceDoc }) {
           </View>
         </View>
 
-        <View style={{ height: 4, marginTop: 14, marginBottom: 16, position: "relative" }}><Fade id="rule" from={brand} to={accent} width={W} height={4} /></View>
+        <View style={{ height: 4, marginTop: 12, marginBottom: 14, position: "relative" }}><Fade id="rule" from={brand} to={accent} width={W} height={4} /></View>
 
         {/* Bill to and invoice facts */}
         <View style={s.row}>
@@ -91,7 +91,7 @@ function InvoicePdf({ d }: { d: InvoiceDoc }) {
             {c.address ? <Text>{c.address}</Text> : null}
             {c.email ? <Text>{c.email}</Text> : null}
           </View>
-          <View style={{ width: 230, backgroundColor: panel, borderRadius: 5, paddingVertical: 8, paddingHorizontal: 12 }}>
+          <View style={{ width: 230, backgroundColor: panel, borderRadius: 5, paddingVertical: 6, paddingHorizontal: 12 }}>
             {[
               ["Invoice no.", i.number],
               ["Issue date", longDate(i.issue_date)],
@@ -108,7 +108,7 @@ function InvoicePdf({ d }: { d: InvoiceDoc }) {
         </View>
 
         {/* Lines */}
-        <View style={{ marginTop: 18 }}>
+        <View style={{ marginTop: 14 }}>
           <View style={[s.th, { backgroundColor: brand }]} fixed>
             <Text style={s.cDesc}>Item / service description</Text><Text style={s.cQty}>Qty / hrs</Text><Text style={s.cNum}>Rate</Text><Text style={s.cNum}>Amount</Text>
           </View>
@@ -124,13 +124,19 @@ function InvoicePdf({ d }: { d: InvoiceDoc }) {
         {i.notes ? <Text style={{ marginTop: 10 }}>{i.notes}</Text> : null}
 
         {/* How to pay and totals */}
-        <View style={[s.row, { marginTop: 18 }]} wrap={false}>
+        <View style={[s.row, { marginTop: 14 }]} wrap={false}>
           <View style={{ width: 290 }}>
-            {pay.length ? (
+            {pay.length || d.payUrl ? (
               <>
                 <Text style={{ fontFamily: bold, color: accent, fontSize: 11, marginBottom: 6 }}>How to pay</Text>
+                {d.payUrl ? (
+                  <View style={{ borderLeftWidth: 2.5, borderColor: accent, paddingLeft: 8, marginBottom: 5 }}>
+                    <Text style={{ fontFamily: bold }}>Pay online by card</Text>
+                    <Link src={d.payUrl} style={{ color: accent, textDecoration: "none" }}>{d.payUrl}</Link>
+                  </View>
+                ) : null}
                 {pay.map((p, k) => (
-                  <View key={k} style={{ borderLeftWidth: 2.5, borderColor: accent, paddingLeft: 8, marginBottom: 7 }}>
+                  <View key={k} style={{ borderLeftWidth: 2.5, borderColor: accent, paddingLeft: 8, marginBottom: 5 }}>
                     <Text style={{ fontFamily: bold }}>{p.title}</Text>
                     {p.lines.map((l, n) => <Text key={n}>{l}</Text>)}
                   </View>
@@ -162,7 +168,7 @@ function InvoicePdf({ d }: { d: InvoiceDoc }) {
 
         {/* Closing notes */}
         {b.invoice_footer || notes.length ? (
-          <View style={[s.row, { marginTop: 16, paddingTop: 10, borderTopWidth: 1, borderColor: brand }]} wrap={false}>
+          <View style={[s.row, { marginTop: 12, paddingTop: 8, borderTopWidth: 1, borderColor: brand }]} wrap={false}>
             <View style={{ width: 250 }}>
               <Text style={{ fontFamily: bold, color: brand, fontSize: 11, marginBottom: 4 }}>Thank you for your business.</Text>
               {b.invoice_footer ? <Text style={s.muted}>{b.invoice_footer}</Text> : null}

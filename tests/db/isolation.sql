@@ -432,4 +432,52 @@ update public.businesses set tagline = 'hijacked', logo_data_url = '' where id =
 reset role;
 select pg_temp.check((select tagline from public.businesses where id = :'biz_a') = 'IT that works', 'B cannot change A''s invoice design');
 
+
+-- 15. Online payment links ----------------------------------------------------
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+insert into public.invoice_pay_links (business_id, invoice_id, link_id, url, amount_cents)
+  values (:'biz_a', :'inv_a', 'plink_a1', 'https://buy.stripe.com/test_a1', 100000);
+select pg_temp.check((select count(*) from public.invoice_pay_links where active) = 1, 'A can add a pay link');
+update public.invoice_pay_links set active = false where link_id = 'plink_a1';
+select pg_temp.check((select count(*) from public.invoice_pay_links where active) = 0, 'A can switch a pay link off');
+do $$ begin
+  update public.invoice_pay_links set active = true where link_id = 'plink_a1';
+  raise exception 'FAIL: switched a pay link back on';
+exception when insufficient_privilege then
+  raise notice 'ok   a pay link cannot be switched back on';
+end $$;
+do $$ begin
+  update public.invoice_pay_links set url = 'https://evil.example/pay';
+  raise exception 'FAIL: changed a pay link url';
+exception when insufficient_privilege then
+  raise notice 'ok   pay link urls cannot be changed';
+end $$;
+do $$ begin
+  insert into public.invoice_pay_links (business_id, invoice_id, link_id, url, amount_cents)
+    values (current_setting('test.biz_a')::uuid, current_setting('test.inv_a')::uuid, 'plink_x', 'javascript:alert(1)', 100);
+  raise exception 'FAIL: saved a non-https pay link';
+exception when check_violation then
+  raise notice 'ok   pay links must be https';
+end $$;
+insert into public.invoice_payments (business_id, invoice_id, paid_on, amount_cents, method, external_id)
+  values (:'biz_a', :'inv_a', '2026-12-01', 1000, 'Card (Stripe)', 'cs_test_1');
+do $$ begin
+  insert into public.invoice_payments (business_id, invoice_id, paid_on, amount_cents, method, external_id)
+    values (current_setting('test.biz_a')::uuid, current_setting('test.inv_a')::uuid, '2026-12-01', 1000, 'Card (Stripe)', 'cs_test_1');
+  raise exception 'FAIL: recorded the same Stripe payment twice';
+exception when unique_violation then
+  raise notice 'ok   a Stripe payment is recorded only once';
+end $$;
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from public.invoice_pay_links) = 0, 'B cannot see A''s pay links');
+update public.invoice_pay_links set active = false;
+do $$ begin
+  insert into public.invoice_pay_links (business_id, invoice_id, link_id, url, amount_cents)
+    values (current_setting('test.biz_a')::uuid, current_setting('test.inv_a')::uuid, 'plink_b', 'https://buy.stripe.com/b', 100);
+  raise exception 'FAIL: B added a pay link to A''s invoice';
+exception when insufficient_privilege then
+  raise notice 'ok   B cannot add pay links to A''s invoices';
+end $$;
+reset role;
+
 \echo 'ALL DATABASE TESTS PASSED'
