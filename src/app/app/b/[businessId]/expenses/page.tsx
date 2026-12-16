@@ -9,6 +9,7 @@ import { EXPENSE_COLUMNS, type Expense } from "@/lib/expenses";
 import { pickYear } from "@/lib/year";
 import { Ledger } from "./ledger";
 import { AddExpense } from "./add-expense";
+import { UploadForm } from "../documents/upload-form";
 
 type Props = PageProps<"/app/b/[businessId]/expenses">;
 
@@ -55,6 +56,7 @@ async function Expenses({ params, searchParams }: Pick<Props, "params" | "search
           <Link href={`${base}/import`} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium transition hover:border-sky-600">Import</Link>
         </div>
       </header>
+      <UploadForm businessId={businessId} />
       <AddExpense businessId={businessId} categories={[...CATEGORIES]} today={today} />
       <Ledger businessId={businessId} rows={rows} year={year} />
     </main>

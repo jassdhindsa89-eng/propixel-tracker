@@ -14,8 +14,8 @@ export function AddExpense({ businessId, categories, today }: { businessId: stri
 
   if (!open) {
     return (
-      <button onClick={() => setOpen(true)} className="inline-flex items-center gap-2 rounded-lg bg-sky-700 px-4 py-2.5 font-semibold text-white shadow-sm transition hover:bg-sky-800">
-        <PlusIcon /> Add an expense
+      <button onClick={() => setOpen(true)} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50">
+        <PlusIcon /> Add an expense without a receipt
       </button>
     );
   }

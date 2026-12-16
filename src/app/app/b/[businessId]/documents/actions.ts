@@ -158,6 +158,17 @@ export async function confirmDocument(documentId: string, _prev: ConfirmState, f
   redirect(`/app/b/${data.business_id}/documents`);
 }
 
+/** Cancel from the upload box: removes the file and its row, before or while it is read. */
+export async function cancelUpload(documentId: string): Promise<void> {
+  const { supabase } = await requireUser();
+  if (!Id.safeParse(documentId).success) return;
+  const { data: doc } = await supabase.from("documents").select("business_id, storage_path, status").eq("id", documentId).single();
+  if (!doc || doc.status === "confirmed") return;
+  await supabase.storage.from("documents").remove([doc.storage_path]);
+  await supabase.from("documents").delete().eq("id", documentId);
+  revalidatePath(`/app/b/${doc.business_id}/documents`);
+}
+
 export async function deleteDocument(documentId: string): Promise<void> {
   const { supabase } = await requireUser();
   if (!Id.safeParse(documentId).success) return;

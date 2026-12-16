@@ -69,7 +69,8 @@ export async function readDocument(
   expect?: "sales_invoice",
 ): Promise<ReadResult> {
   if (!process.env.ANTHROPIC_API_KEY) return { ok: false, reason: "not_configured", model: MODEL, inputTokens: 0, outputTokens: 0 };
-  client ??= new Anthropic();
+  // Fail in about a minute and a half at worst, rather than leaving the user waiting.
+  client ??= new Anthropic({ timeout: 45_000, maxRetries: 1 });
 
   const data = Buffer.from(bytes).toString("base64");
   const source: Anthropic.Beta.BetaContentBlockParam =
