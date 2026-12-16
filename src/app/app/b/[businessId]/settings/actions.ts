@@ -15,7 +15,6 @@ const Settings = z.object({
   pst_number: z.string().trim().max(40),
   qst_number: z.string().trim().max(40),
   payment_terms_days: z.coerce.number().int().min(0).max(365),
-  invoice_footer: z.string().trim().max(1000),
 });
 
 export async function saveSettings(businessId: string, _prev: SettingsState, form: FormData): Promise<SettingsState> {
