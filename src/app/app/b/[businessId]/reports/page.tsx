@@ -7,7 +7,8 @@ import { todayIn } from "@/lib/business";
 import { EXPENSE_COLUMNS, summarize, type Expense } from "@/lib/expenses";
 import { money } from "@/lib/format";
 import { pickYear } from "@/lib/year";
-import { MonthColumns, RankedBars } from "@/components/charts";
+import { GroupedColumns, RankedBars } from "@/components/charts";
+import { quarterRange } from "@/lib/invoices";
 
 type Props = PageProps<"/app/b/[businessId]/reports">;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -29,7 +30,9 @@ async function Reports({ params, searchParams }: Pick<Props, "params" | "searchP
   const { data: biz } = await supabase.from("businesses").select("id, name, province").eq("id", businessId).single();
   if (!biz) notFound();
   const today = todayIn(biz.province);
-  const year = pickYear((await searchParams).year, today.slice(0, 4));
+  const sp = await searchParams;
+  const year = pickYear(sp.year, today.slice(0, 4));
+  const quarter = typeof sp.q === "string" && /^[1-4]$/.test(sp.q) ? +sp.q : 0;
   const { data } = await supabase
     .from("expenses")
     .select(EXPENSE_COLUMNS)
@@ -37,17 +40,42 @@ async function Reports({ params, searchParams }: Pick<Props, "params" | "searchP
     .gte("expense_date", `${year}-01-01`)
     .lte("expense_date", `${year}-12-31`)
     .limit(20000);
-  const s = summarize((data ?? []) as Expense[]);
+  const expenses = (data ?? []) as Expense[];
+  const s = summarize(expenses);
+  // Income: sent invoices by invoice date (accrual, as CRA expects for GST/HST). Drafts and void don't count.
+  const { data: invs } = await supabase
+    .from("invoices")
+    .select("issue_date, subtotal_cents, gst_cents, hst_cents, pst_cents, qst_cents")
+    .eq("business_id", businessId)
+    .eq("status", "sent")
+    .gte("issue_date", `${year}-01-01`)
+    .lte("issue_date", `${year}-12-31`)
+    .limit(20000);
+  const income = Array(12).fill(0) as number[];
+  for (const i of invs ?? []) income[+i.issue_date.slice(5, 7) - 1]! += i.subtotal_cents;
+  const sales = income.reduce((a, b) => a + b, 0);
+  // Business cost for profit: what you paid less the GST/HST you get back.
+  const cost = s.all.total - s.all.itc;
+  const profit = sales - cost;
+  const yearNet = (invs ?? []).reduce((a, i) => a + i.gst_cents + i.hst_cents, 0) - s.all.itc;
+
+  // GST/HST return worksheet for the chosen period.
+  const [from, to] = quarter ? quarterRange(year, quarter) : [`${year}-01-01`, `${year}-12-31`];
+  const inPeriod = (d: string) => d >= from && d <= to;
+  const pSales = (invs ?? []).filter((i) => inPeriod(i.issue_date));
+  const line101 = pSales.reduce((a, i) => a + i.subtotal_cents, 0);
+  const line103 = pSales.reduce((a, i) => a + i.gst_cents + i.hst_cents, 0);
+  const line106 = summarize(expenses.filter((e) => inPeriod(e.expense_date))).all.itc;
+  const line109 = line103 - line106;
   const base = `/app/b/${businessId}`;
   const thisYear = +today.slice(0, 4);
-  const meals = s.categories.find((c) => c.category === "Meals & entertainment");
 
   return (
     <main className="mx-auto w-full max-w-6xl space-y-6 p-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Reports</h1>
-          <p className="text-slate-600">{biz.name} · expenses for {year}</p>
+          <p className="text-slate-600">{biz.name} · {year}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <nav aria-label="Year" className="flex gap-1 rounded-xl bg-slate-100 p-1">
@@ -62,10 +90,10 @@ async function Reports({ params, searchParams }: Pick<Props, "params" | "searchP
 
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          ["Total spent", money(s.all.total), `${s.all.count} expenses`],
-          ["GST/HST paid", money(s.all.gstHst), "On your purchases"],
-          ["Input tax credits", money(s.all.itc), "Estimated, meals at 50%"],
-          ["PST paid", money(s.all.pst), "Not recoverable; part of the cost"],
+          ["Income", money(sales), `${(invs ?? []).length} invoices sent, before tax`],
+          ["Expenses", money(cost), "Paid, less GST/HST you get back"],
+          ["Profit before income tax", money(profit), profit < 0 ? "A loss so far" : "Income less expenses"],
+          [yearNet >= 0 ? "GST/HST to pay" : "GST/HST refund", money(Math.abs(yearNet)), "Collected less credits, for the year"],
         ].map(([label, value, hint]) => (
           <div key={label} className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="text-sm text-slate-500">{label}</div>
@@ -80,8 +108,21 @@ async function Reports({ params, searchParams }: Pick<Props, "params" | "searchP
         </p>
       )}
 
-      <Card title="Spending by month">
-        <MonthColumns values={s.months.map((m) => m.total)} labels={MONTHS} detail={s.months.map((m) => `${m.count} expenses`)} />
+      <Card title="Income and expenses by month">
+        <GroupedColumns labels={MONTHS} series={[
+          { name: "Income (before tax)", color: "#257de0", values: income },
+          { name: "Expenses (less GST/HST credits)", color: "#f47230", values: s.months.map((m) => m.total - m.itc) },
+        ]} />
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[900px] text-sm">
+            <thead className="text-slate-500"><tr><th className="py-1 pr-3 text-left font-medium" />{MONTHS.map((m) => <th key={m} className="px-2 py-1 text-right font-medium">{m.slice(0, 3)}</th>)}</tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              <tr><td className="py-1 pr-3">Income</td>{income.map((v, i) => <td key={i} className="px-2 py-1 text-right tabular-nums">{v ? money(v) : ""}</td>)}</tr>
+              <tr><td className="py-1 pr-3">Expenses</td>{s.months.map((m, i) => <td key={i} className="px-2 py-1 text-right tabular-nums">{m.total ? money(m.total - m.itc) : ""}</td>)}</tr>
+              <tr className="font-semibold"><td className="py-1 pr-3">Profit</td>{income.map((v, i) => { const p = v - (s.months[i]!.total - s.months[i]!.itc); return <td key={i} className={`px-2 py-1 text-right tabular-nums ${p < 0 ? "text-red-700" : ""}`}>{v || s.months[i]!.total ? money(p) : ""}</td>; })}</tr>
+            </tbody>
+          </table>
+        </div>
       </Card>
 
       <div className="grid gap-6 lg:grid-cols-2">
@@ -93,11 +134,23 @@ async function Reports({ params, searchParams }: Pick<Props, "params" | "searchP
         </Card>
       </div>
 
-      <Card title="GST/HST on purchases" note="Sales and GST collected arrive with invoices (step 4), which completes the GST/HST return worksheet. An estimate for you and your accountant, not a filing.">
-        <dl className="grid max-w-lg grid-cols-[1fr_auto] gap-x-6 gap-y-2 text-sm">
-          <dt>GST/HST paid on all purchases</dt><dd className="text-right tabular-nums">{money(s.all.gstHst)}</dd>
-          <dt>Less 50% of GST/HST on meals and entertainment</dt><dd className="text-right tabular-nums">−{money((meals?.gstHst ?? 0) - (meals?.itc ?? 0))}</dd>
-          <dt className="border-t border-slate-200 pt-2 font-semibold">Input tax credits (line 108)</dt><dd className="border-t border-slate-200 pt-2 text-right font-semibold tabular-nums">{money(s.all.itc)}</dd>
+      <Card title="GST/HST return worksheet" note="Lines match the CRA GST/HST return (regular method). Meals and entertainment credits are counted at 50%. An estimate for you and your accountant, not a filing.">
+        <nav aria-label="Period" className="mb-4 flex flex-wrap gap-1">
+          {[0, 1, 2, 3, 4].map((q) => (
+            <Link key={q} href={`${base}/reports?year=${year}${q ? `&q=${q}` : ""}`} aria-current={q === quarter ? "page" : undefined}
+              className={`rounded-full px-3 py-1 text-sm transition ${q === quarter ? "bg-slate-900 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200 hover:ring-slate-400"}`}>
+              {q ? `Q${q}` : `All ${year}`}
+            </Link>
+          ))}
+        </nav>
+        <p className="mb-3 text-sm text-slate-500">{from} to {to}</p>
+        <dl className="grid max-w-xl grid-cols-[3rem_1fr_auto] gap-x-4 gap-y-2 text-sm">
+          <dt className="text-slate-500">101</dt><dd>Sales and other revenue</dd><dd className="text-right tabular-nums">{money(line101)}</dd>
+          <dt className="text-slate-500">103</dt><dd>GST/HST collected on your invoices</dd><dd className="text-right tabular-nums">{money(line103)}</dd>
+          <dt className="text-slate-500">106</dt><dd>Input tax credits on your expenses</dd><dd className="text-right tabular-nums">−{money(line106)}</dd>
+          <dt className="border-t border-slate-200 pt-2 text-slate-500">109</dt>
+          <dd className="border-t border-slate-200 pt-2 font-semibold">{line109 >= 0 ? "Net tax to pay" : "Refund"}</dd>
+          <dd className="border-t border-slate-200 pt-2 text-right font-semibold tabular-nums">{money(Math.abs(line109))}</dd>
         </dl>
       </Card>
 

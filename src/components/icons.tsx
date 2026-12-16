@@ -26,3 +26,5 @@ export const UploadIcon = base(<><path d="M12 16V4M7 9l5-5 5 5" /><path d="M4 16
 export const SearchIcon = base(<><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>);
 export const SparkIcon = base(<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18" />);
 export const AlertIcon = base(<><path d="M12 3 2 20h20z" /><path d="M12 10v4M12 17h.01" /></>);
+export const UsersIcon = base(<><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c1.9.7 3.1 2.5 3.5 5.2" /></>);
+export const GearIcon = base(<><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1" /></>);

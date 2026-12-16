@@ -109,3 +109,57 @@ export function RankedBars({ items, limit = 10 }: { items: { label: string; valu
     </ul>
   );
 }
+
+export type Series = { name: string; color: string; values: number[] };
+
+/** Grouped monthly columns for two series (e.g. income and expenses), with a legend. */
+export function GroupedColumns({ series, labels }: { series: Series[]; labels: string[] }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const max = niceMax(Math.max(...series.flatMap((s) => s.values)));
+  const ticks = [0, 1, 2, 3, 4].map((i) => (max / 4) * i);
+  return (
+    <div className="space-y-3">
+      <ul className="flex flex-wrap gap-4 text-sm text-slate-700">
+        {series.map((s) => (
+          <li key={s.name} className="flex items-center gap-2"><span className="size-3 rounded-sm" style={{ background: s.color }} />{s.name}</li>
+        ))}
+      </ul>
+      <div className="flex h-56">
+        <div className="relative w-14 shrink-0 text-xs text-slate-500">
+          {ticks.map((t) => <span key={t} className="absolute right-2 tabular-nums" style={{ bottom: `${(t / max) * 100}%`, transform: "translateY(50%)" }}>{tick(t)}</span>)}
+        </div>
+        <div className="relative flex-1">
+          {ticks.map((t) => <div key={t} className="absolute inset-x-0 border-t border-slate-100" style={{ bottom: `${(t / max) * 100}%` }} />)}
+          <div className="absolute inset-0 flex items-end">
+            {labels.map((label, i) => (
+              <div key={label} tabIndex={0} role="img"
+                aria-label={`${label}: ${series.map((s) => `${s.name} ${fmtExact(s.values[i] ?? 0)}`).join(", ")}`}
+                onPointerEnter={() => setHover(i)} onPointerLeave={() => setHover(null)} onFocus={() => setHover(i)} onBlur={() => setHover(null)}
+                className="relative flex h-full flex-1 items-end justify-center gap-0.5 outline-none focus-visible:bg-slate-100/60">
+                {series.map((s) => (
+                  <div key={s.name} className="w-full max-w-3 rounded-t transition-[height,opacity] duration-500"
+                    style={{ height: `${((s.values[i] ?? 0) / max) * 100}%`, minHeight: (s.values[i] ?? 0) > 0 ? 2 : 0, background: s.color, opacity: hover === null || hover === i ? 1 : 0.45 }} />
+                ))}
+                {hover === i && (
+                  <div className="pointer-events-none absolute bottom-full z-10 mb-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-lg">
+                    <div className="mb-1 text-slate-500">{label}</div>
+                    {series.map((s) => (
+                      <div key={s.name} className="flex items-center gap-2">
+                        <span className="h-0.5 w-3 rounded" style={{ background: s.color }} />
+                        <span className="font-semibold tabular-nums text-slate-900">{fmtExact(s.values[i] ?? 0)}</span>
+                        <span className="text-slate-500">{s.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="ml-14 flex border-t border-slate-300 pt-1">
+        {labels.map((l) => <span key={l} className="flex-1 text-center text-xs text-slate-500">{l.slice(0, 3)}</span>)}
+      </div>
+    </div>
+  );
+}
