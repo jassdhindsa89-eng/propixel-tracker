@@ -271,4 +271,100 @@ update public.documents set confirmed = jsonb_set(confirmed, '{document_kind}', 
 delete from public.documents where id = :'doc_a';
 select pg_temp.check((select count(*) from public.expenses where document_id = :'doc_a') = 0, 'deleting the document removes its ledger row');
 
+-- 12. Clients and invoices ------------------------------------------------
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+insert into public.clients (business_id, name, province) values (:'biz_a', 'Acme Dental', 'BC') returning id as client_a \gset
+select set_config('test.client_a', :'client_a', false);
+select public.save_invoice(:'biz_a', null, :'client_a', 'INV-1001', '2026-11-01', '2026-12-01', '',
+  '[{"description":"Managed IT, November","quantity":"1","unit_price_cents":100000,"pst_applies":false},
+    {"description":"Switch","quantity":"2","unit_price_cents":25000,"pst_applies":true}]') as inv_a \gset
+-- BC: GST 5% on 1,500.00 = 75.00; PST 7% only on the 500.00 switch line = 35.00.
+select pg_temp.check((select subtotal_cents = 150000 and gst_cents = 7500 and pst_cents = 3500 and total_cents = 161000 from public.invoices where id = :'inv_a'),
+  'invoice totals and tax come from tax_rates, PST only on taxable lines');
+select pg_temp.check((select count(*) from public.invoice_lines where invoice_id = :'inv_a') = 2, 'invoice lines saved');
+
+-- Ontario client: HST 13% instead of GST + PST.
+insert into public.clients (business_id, name, province) values (:'biz_a', 'Toronto Co', 'ON') returning id as client_on \gset
+select public.save_invoice(:'biz_a', null, :'client_on', 'INV-1002', '2026-11-02', '2026-12-02', '', '[{"description":"Consulting","quantity":"2.5","unit_price_cents":10000}]') as inv_on \gset
+select pg_temp.check((select subtotal_cents = 25000 and hst_cents = 3250 and gst_cents = 0 and pst_cents = 0 and total_cents = 28250 from public.invoices where id = :'inv_on'),
+  'an Ontario client is charged HST');
+
+-- Users cannot write invoices directly or fake totals.
+do $$ begin
+  update public.invoices set total_cents = 1;
+  if exists (select 1 from public.invoices where total_cents = 1) then raise exception 'FAIL: edited totals directly'; end if;
+  raise notice 'ok   invoice totals cannot be edited directly';
+exception when insufficient_privilege then
+  raise notice 'ok   invoice totals cannot be edited directly';
+end $$;
+do $$ begin
+  insert into public.invoice_lines (business_id, invoice_id, position, description, quantity, unit_price_cents, amount_cents)
+    select business_id, id, 9, 'x', 1, 1, 999999 from public.invoices limit 1;
+  raise exception 'FAIL: inserted an invoice line directly';
+exception when insufficient_privilege then
+  raise notice 'ok   invoice lines cannot be written directly';
+end $$;
+
+-- Sent invoices are locked; payments only on sent invoices.
+do $$ begin
+  insert into public.invoice_payments (business_id, invoice_id, paid_on, amount_cents)
+    select business_id, id, '2026-11-15', 100 from public.invoices where invoice_number = 'INV-1001';
+  raise exception 'FAIL: paid a draft';
+exception when insufficient_privilege then
+  raise notice 'ok   a draft cannot take payments';
+end $$;
+select public.set_invoice_status(:'inv_a', 'send');
+do $$ begin
+  perform public.save_invoice(current_setting('test.biz_a')::uuid, (select id from public.invoices where invoice_number = 'INV-1001'),
+    (select client_id from public.invoices where invoice_number = 'INV-1001'), 'INV-1001', '2026-11-01', '2026-12-01', '', '[{"description":"x","quantity":"1","unit_price_cents":1}]');
+  raise exception 'FAIL: edited a sent invoice';
+exception when insufficient_privilege then
+  raise notice 'ok   a sent invoice cannot be edited';
+end $$;
+insert into public.invoice_payments (business_id, invoice_id, paid_on, amount_cents) values (:'biz_a', :'inv_a', '2026-11-20', 61000);
+select pg_temp.check((select balance_cents from public.invoice_balances where invoice_id = :'inv_a') = 100000, 'balance owing is total less payments');
+do $$ begin
+  insert into public.invoices (business_id, client_id, invoice_number, issue_date, due_date, province) values
+    (current_setting('test.biz_a')::uuid, gen_random_uuid(), 'X', '2026-01-01', '2026-01-01', 'BC');
+  raise exception 'FAIL: inserted an invoice directly';
+exception when insufficient_privilege then
+  raise notice 'ok   invoices are created only through save_invoice';
+end $$;
+
+-- B cannot see A's clients, invoices, lines or payments, or use them.
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from public.clients) + (select count(*) from public.invoices) + (select count(*) from public.invoice_lines)
+  + (select count(*) from public.invoice_payments) + (select count(*) from public.invoice_balances) = 0, 'B cannot see A''s clients, invoices or payments');
+do $$ begin
+  perform public.save_invoice(current_setting('test.biz_a')::uuid, null, gen_random_uuid(), 'EVIL', '2026-01-01', '2026-01-31', '', '[{"description":"x","quantity":"1","unit_price_cents":1}]');
+  raise exception 'FAIL: B created an invoice in A';
+exception when insufficient_privilege then
+  raise notice 'ok   B cannot create invoices in A''s business';
+end $$;
+do $$ begin
+  perform public.set_invoice_status((select id from public.invoices limit 1), 'void');
+  perform public.set_invoice_status(gen_random_uuid(), 'void');
+  raise exception 'FAIL: B changed an invoice status';
+exception when insufficient_privilege then
+  raise notice 'ok   B cannot void A''s invoices';
+end $$;
+-- B's own business cannot invoice A's client.
+select public.create_business('B Two', 'corporation', 'BC') as biz_b2 \gset
+do $$ begin
+  perform public.save_invoice((select id from public.businesses where name = 'B Two'), null,
+    current_setting('test.client_a')::uuid, 'X1', '2026-01-01', '2026-01-31', '', '[{"description":"x","quantity":"1","unit_price_cents":1}]');
+  raise exception 'FAIL: used a client from another business';
+exception when foreign_key_violation then
+  raise notice 'ok   an invoice cannot use another business''s client';
+end $$;
+select set_config('test.inv_a', :'inv_a', false);
+do $$ begin
+  insert into public.invoice_payments (business_id, invoice_id, paid_on, amount_cents)
+    values (current_setting('test.biz_a')::uuid, current_setting('test.inv_a')::uuid, '2026-11-30', 1);
+  raise exception 'FAIL: B recorded a payment on A''s invoice';
+exception when insufficient_privilege then
+  raise notice 'ok   B cannot record payments on A''s invoices';
+end $$;
+reset role;
+
 \echo 'ALL DATABASE TESTS PASSED'

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, menuItem } from "@/components/menu";
 import {
-  CarIcon, ChartIcon, CheckIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, MenuIcon, PlusIcon, ReceiptIcon,
+  CarIcon, ChartIcon, CheckIcon, GearIcon, UsersIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, MenuIcon, PlusIcon, ReceiptIcon,
 } from "@/components/icons";
 
 type Business = { id: string; name: string; kind: string; province: string };
@@ -76,10 +76,12 @@ function Nav({ base, onNavigate }: { base: string; onNavigate?: () => void }) {
     { href: base, label: "Overview", icon: HomeIcon, active: path === base },
     { href: `${base}/documents`, label: "Documents", icon: DocIcon, active: path.startsWith(`${base}/documents`) },
     { href: `${base}/expenses`, label: "Expenses", icon: ReceiptIcon, active: path.startsWith(`${base}/expenses`) },
+    { href: `${base}/invoices`, label: "Invoices", icon: InvoiceIcon, active: path.startsWith(`${base}/invoices`) },
+    { href: `${base}/clients`, label: "Clients", icon: UsersIcon, active: path.startsWith(`${base}/clients`) },
     { href: `${base}/reports`, label: "Reports", icon: ChartIcon, active: path.startsWith(`${base}/reports`) },
+    { href: `${base}/settings`, label: "Business details", icon: GearIcon, active: path.startsWith(`${base}/settings`) },
   ];
   const soon = [
-    { label: "Invoices", icon: InvoiceIcon },
     { label: "Mileage", icon: CarIcon },
   ];
   return (
@@ -129,7 +131,7 @@ export function Shell({ businesses, current, email, children }: { businesses: Bu
 
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-slate-200 bg-white lg:block">
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-slate-200 bg-white lg:block print:hidden">
         <Sidebar businesses={businesses} current={current} email={email} />
       </aside>
 
@@ -148,7 +150,7 @@ export function Shell({ businesses, current, email, children }: { businesses: Bu
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden">
+        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden print:hidden">
           <button aria-label="Open menu" onClick={() => setDrawer(true)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100">
             <MenuIcon />
           </button>

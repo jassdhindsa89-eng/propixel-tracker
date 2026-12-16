@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { todayIn } from "@/lib/business";
 import type { ConfirmedDocument } from "@/lib/documents";
 import { money } from "@/lib/format";
-import { AlertIcon, CarIcon, ChartIcon, InvoiceIcon, UploadIcon } from "@/components/icons";
+import { AlertIcon, CarIcon, ChartIcon, UploadIcon } from "@/components/icons";
 
 type Params = PageProps<"/app/b/[businessId]">["params"];
 
@@ -46,6 +46,14 @@ async function Overview({ params }: { params: Params }) {
   const thisMonth = cad.filter((c) => c.document_date.startsWith(month));
   const thisYear = cad.filter((c) => c.document_date.startsWith(year));
   const review = (docs ?? []).filter((d) => d.status === "needs_review").length;
+  const [{ data: sent }, { data: bal }] = await Promise.all([
+    supabase.from("invoices").select("id, due_date").eq("business_id", businessId).eq("status", "sent"),
+    supabase.from("invoice_balances").select("invoice_id, balance_cents").eq("business_id", businessId),
+  ]);
+  const balance = new Map((bal ?? []).map((b) => [b.invoice_id, b.balance_cents as number]));
+  const open = (sent ?? []).filter((i) => (balance.get(i.id) ?? 0) > 0);
+  const owed = open.reduce((a, i) => a + (balance.get(i.id) ?? 0), 0);
+  const overdue = open.filter((i) => i.due_date < today).length;
   const base = `/app/b/${businessId}`;
   const monthName = new Date(`${month}-15T12:00:00Z`).toLocaleString("en-CA", { month: "long", timeZone: "UTC" });
 
@@ -72,7 +80,7 @@ async function Overview({ params }: { params: Params }) {
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Tile label={`Spent in ${monthName}`} value={money(sum(thisMonth, (c) => c.total_cents))} hint={`${thisMonth.length} receipts`} href={`${base}/documents?status=confirmed`} />
         <Tile label={`Spent in ${year}`} value={money(sum(thisYear, (c) => c.total_cents))} hint={`${thisYear.length} receipts`} href={`${base}/documents?status=confirmed`} />
-        <Tile label={`GST/HST paid in ${year}`} value={money(sum(thisYear, (c) => (c.gst_cents ?? 0) + (c.hst_cents ?? 0)))} hint="Before the 50% meals rule" />
+        <Tile label="Owed to you" value={money(owed)} hint={overdue ? `${overdue} overdue` : `${open.length} unpaid invoices`} tone={overdue ? "warn" : "default"} href={`${base}/invoices?filter=unpaid`} />
         <Tile label="Waiting for review" value={String(review)} tone={review ? "warn" : "default"} href={`${base}/documents?status=needs_review`} />
       </section>
 
@@ -112,7 +120,6 @@ async function Overview({ params }: { params: Params }) {
           </Link>
           <h2 className="pt-2 font-semibold">Coming next</h2>
           {[
-            { icon: InvoiceIcon, title: "Invoices", text: "Send invoices, track who owes you, profit and GST return." },
             { icon: CarIcon, title: "Mileage", text: "CRA mileage log and the vehicle deduction." },
           ].map(({ icon: Icon, title, text }) => (
             <div key={title} className="flex gap-3 rounded-xl border border-dashed border-slate-300 p-4">
