@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, menuItem } from "@/components/menu";
 import {
-  CarIcon, CheckIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, MenuIcon, PlusIcon, ReceiptIcon,
+  CarIcon, ChartIcon, CheckIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, MenuIcon, PlusIcon, ReceiptIcon,
 } from "@/components/icons";
 
 type Business = { id: string; name: string; kind: string; province: string };
@@ -75,9 +75,10 @@ function Nav({ base, onNavigate }: { base: string; onNavigate?: () => void }) {
   const items = [
     { href: base, label: "Overview", icon: HomeIcon, active: path === base },
     { href: `${base}/documents`, label: "Documents", icon: DocIcon, active: path.startsWith(`${base}/documents`) },
+    { href: `${base}/expenses`, label: "Expenses", icon: ReceiptIcon, active: path.startsWith(`${base}/expenses`) },
+    { href: `${base}/reports`, label: "Reports", icon: ChartIcon, active: path.startsWith(`${base}/reports`) },
   ];
   const soon = [
-    { label: "Expenses", icon: ReceiptIcon },
     { label: "Invoices", icon: InvoiceIcon },
     { label: "Mileage", icon: CarIcon },
   ];
