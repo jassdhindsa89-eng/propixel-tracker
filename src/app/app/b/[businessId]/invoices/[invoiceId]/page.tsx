@@ -7,7 +7,9 @@ import { invoiceState } from "@/lib/invoices";
 import { money } from "@/lib/format";
 import { PROVINCES } from "@/lib/business";
 import { StatusBadge } from "../status-badge";
-import { InvoiceActions, PaymentForm, PrintButton } from "./invoice-actions";
+import { InvoiceActions, PaymentForm, PrintButton, SendInvoice } from "./invoice-actions";
+import { senderFor } from "@/lib/email";
+import { longDate } from "@/lib/invoice-doc";
 import { deletePayment } from "../actions";
 
 type Params = PageProps<"/app/b/[businessId]/invoices/[invoiceId]">["params"];
@@ -33,6 +35,20 @@ async function Invoice({ params }: { params: Params }) {
   const provName = PROVINCES.find(([c]) => c === inv.province)?.[1] ?? inv.province;
   const pstLabel = inv.qst_cents > 0 ? "QST" : "PST";
   const b = biz as Record<string, string>;
+  const { data: emails } = await supabase.from("invoice_emails").select("id, sent_to, created_at").eq("invoice_id", invoiceId).eq("business_id", businessId)
+    .order("created_at", { ascending: false }).limit(20);
+  const sender = senderFor(biz.name, b.email ?? "");
+  const blocked = sender.ok ? null
+    : sender.reason === "not_configured" ? "Email sending isn't set up yet."
+    : sender.reason === "no_email" ? "Add your business email in Business details first. Invoices are sent from that address."
+    : `Invoices are sent from your own address, ${b.email}, and the domain ${sender.domain} isn't verified for sending yet.`;
+  const firstName = (client?.name ?? "").trim();
+  const sendDefaults = {
+    to: client?.email ?? "",
+    from: sender.ok ? sender.from.replace(/"/g, "") : "",
+    subject: `Invoice ${inv.invoice_number} from ${biz.name}`,
+    message: `Hello${firstName ? " " + firstName : ""},\n\nPlease find attached invoice ${inv.invoice_number} for ${money(Math.max(balance, 0))}, due ${longDate(inv.due_date)}.\n\nThank you,\n${biz.name}`,
+  };
 
   return (
     <main className="mx-auto w-full max-w-4xl space-y-6 p-6 print:max-w-none print:p-0">
@@ -48,13 +64,17 @@ async function Invoice({ params }: { params: Params }) {
           {original && (
             <Link href={`/app/b/${businessId}/documents/${original.id}`} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium transition hover:border-sky-600">Original PDF</Link>
           )}
+          <a href={`/app/b/${businessId}/invoices/${invoiceId}/pdf`} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium transition hover:border-sky-600">Download PDF</a>
           <PrintButton />
+          {inv.status !== "void" && (
+            <SendInvoice businessId={businessId} invoiceId={invoiceId} isDraft={inv.status === "draft"} defaults={sendDefaults} blocked={blocked} />
+          )}
           <InvoiceActions businessId={businessId} invoiceId={invoiceId} status={inv.status} number={inv.invoice_number} />
         </div>
       </header>
       {inv.status === "draft" && (
         <p className="rounded-lg bg-sky-50 p-3 text-sm text-sky-900 print:hidden">
-          This is a draft. When it looks right, use <b>Print / PDF</b> to save a PDF and email it to your client, then press <b>Mark as sent</b>. Sent invoices are locked for your records.
+          This is a draft. When it looks right, press <b>Email to client</b>; that sends the PDF and marks it as sent. If you deliver it another way, use <b>Mark as sent</b>. Sent invoices are locked for your records.
         </p>
       )}
 
@@ -115,6 +135,20 @@ async function Invoice({ params }: { params: Params }) {
           </div>
         )}
       </article>
+
+      {emails && emails.length > 0 && (
+        <section className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm print:hidden">
+          <h2 className="font-semibold">Emailed</h2>
+          <ul className="divide-y divide-slate-100">
+            {emails.map((e) => (
+              <li key={e.id} className="flex justify-between gap-3 py-1.5">
+                <span>{e.sent_to}</span>
+                <span className="text-slate-500">{new Date(e.created_at).toLocaleString("en-CA", { dateStyle: "medium", timeStyle: "short" })}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {inv.status === "sent" && (
         <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 print:hidden">

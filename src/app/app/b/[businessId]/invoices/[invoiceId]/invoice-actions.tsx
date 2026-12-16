@@ -1,6 +1,6 @@
 "use client";
-import { useActionState, useTransition } from "react";
-import { recordPayment, setInvoiceStatus, type FormState } from "../actions";
+import { useActionState, useState, useTransition } from "react";
+import { recordPayment, sendInvoiceEmail, setInvoiceStatus, type FormState } from "../actions";
 
 const btn = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium transition hover:border-sky-600 disabled:opacity-50";
 
@@ -41,5 +41,67 @@ export function PaymentForm({ businessId, invoiceId, balance, today }: { busines
       <button disabled={pending} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50">Record payment</button>
       {state.error && <p role="alert" className="text-sm text-red-700 sm:col-span-5">{Object.values(state.fieldErrors ?? {})[0] ?? state.error}</p>}
     </form>
+  );
+}
+
+/** "Email to client" button and the form it opens. */
+export function SendInvoice({
+  businessId, invoiceId, defaults, blocked, isDraft,
+}: {
+  businessId: string; invoiceId: string; isDraft: boolean;
+  defaults: { to: string; subject: string; message: string; from: string };
+  /** Why sending isn't possible yet, if it isn't. */
+  blocked: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [state, action, pending] = useActionState<FormState, FormData>(sendInvoiceEmail.bind(null, businessId, invoiceId), {});
+  const err = (k: string) => state.fieldErrors?.[k] && <span className="text-xs text-red-700">{state.fieldErrors[k]}</span>;
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} className="rounded-lg bg-sky-700 px-3 py-2 text-sm font-semibold text-white transition hover:bg-sky-800">
+        Email to client
+      </button>
+    );
+  }
+  return (
+    <div className="fixed inset-0 z-40 grid place-items-center bg-slate-900/40 p-4 print:hidden" role="dialog" aria-modal="true" aria-labelledby="send-title"
+      onKeyDown={(e) => { if (e.key === "Escape") setOpen(false); }}>
+      <form action={action} className="w-full max-w-lg animate-[pop_.15s_ease-out] space-y-3 rounded-xl bg-white p-5 shadow-xl">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 id="send-title" className="text-lg font-semibold">Email this invoice</h2>
+            {!blocked && <p className="text-sm text-slate-600">From {defaults.from}. Replies go to your inbox. The PDF is attached.</p>}
+          </div>
+          <button type="button" onClick={() => setOpen(false)} className="text-sm text-slate-500 hover:text-slate-800">Close</button>
+        </div>
+        {blocked ? (
+          <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{blocked}</p>
+        ) : state.ok ? (
+          <div className="space-y-3">
+            <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">Sent.{isDraft ? " The invoice is now marked as sent." : ""}</p>
+            <button type="button" onClick={() => setOpen(false)} className={btn}>Done</button>
+          </div>
+        ) : (
+          <>
+            <label className="block space-y-1 text-sm"><span>To</span>
+              <input name="to" defaultValue={defaults.to} required autoFocus className={input} placeholder="client@example.com" />{err("to")}</label>
+            <label className="block space-y-1 text-sm"><span>Cc (optional)</span>
+              <input name="cc" className={input} placeholder="Separate addresses with commas" />{err("cc")}</label>
+            <label className="block space-y-1 text-sm"><span>Subject</span>
+              <input name="subject" defaultValue={defaults.subject} maxLength={200} className={input} />{err("subject")}</label>
+            <label className="block space-y-1 text-sm"><span>Message</span>
+              <textarea name="message" defaultValue={defaults.message} rows={6} maxLength={4000} className={input} />{err("message")}</label>
+            {isDraft && <p className="text-xs text-slate-500">Sending marks this draft as sent, which locks it.</p>}
+            {state.error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setOpen(false)} className={btn}>Cancel</button>
+              <button disabled={pending} className="rounded-lg bg-sky-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-sky-800 disabled:opacity-50">
+                {pending ? "Sending…" : "Send"}
+              </button>
+            </div>
+          </>
+        )}
+      </form>
+    </div>
   );
 }

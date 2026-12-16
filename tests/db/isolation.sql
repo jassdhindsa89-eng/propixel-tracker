@@ -367,4 +367,47 @@ exception when insufficient_privilege then
 end $$;
 reset role;
 
+-- 13. Invoice email log ------------------------------------------------------
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+insert into public.invoice_emails (business_id, invoice_id, sent_to, subject)
+  values (:'biz_a', :'inv_a', 'client@example.com', 'Invoice INV-1001');
+select pg_temp.check((select count(*) from public.invoice_emails) = 1, 'A can log an invoice email');
+do $$ begin
+  update public.invoice_emails set sent_to = 'x@example.com';
+  raise exception 'FAIL: edited the email log';
+exception when insufficient_privilege then
+  raise notice 'ok   the email log cannot be edited';
+end $$;
+do $$ begin
+  delete from public.invoice_emails;
+  raise exception 'FAIL: deleted from the email log';
+exception when insufficient_privilege then
+  raise notice 'ok   the email log cannot be deleted';
+end $$;
+select pg_temp.check((select count(*) from public.invoice_emails where sent_to = 'client@example.com') = 1, 'the email log cannot be edited or deleted');
+do $$ begin
+  insert into public.invoice_emails (business_id, invoice_id, sent_to, subject, created_by)
+    values (current_setting('test.biz_a')::uuid, current_setting('test.inv_a')::uuid, 'a@b.co', 'x', '00000000-0000-0000-0000-00000000000b');
+  raise exception 'FAIL: logged an email as someone else';
+exception when insufficient_privilege then
+  raise notice 'ok   an email cannot be logged as another user';
+end $$;
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+select pg_temp.check((select count(*) from public.invoice_emails) = 0, 'B cannot see A''s email log');
+do $$ begin
+  insert into public.invoice_emails (business_id, invoice_id, sent_to, subject)
+    values (current_setting('test.biz_a')::uuid, current_setting('test.inv_a')::uuid, 'a@b.co', 'x');
+  raise exception 'FAIL: B logged an email on A''s invoice';
+exception when insufficient_privilege then
+  raise notice 'ok   B cannot log emails on A''s invoices';
+end $$;
+do $$ begin
+  insert into public.invoice_emails (business_id, invoice_id, sent_to, subject)
+    values ((select id from public.businesses where name = 'B Two'), current_setting('test.inv_a')::uuid, 'a@b.co', 'x');
+  raise exception 'FAIL: logged an email against another business''s invoice';
+exception when foreign_key_violation then
+  raise notice 'ok   an email log cannot point at another business''s invoice';
+end $$;
+reset role;
+
 \echo 'ALL DATABASE TESTS PASSED'
