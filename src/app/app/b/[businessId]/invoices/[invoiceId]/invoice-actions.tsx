@@ -12,7 +12,10 @@ export function InvoiceActions({ businessId, invoiceId, status, number }: { busi
   const [pending, start] = useTransition();
   const run = (action: "send" | "void" | "delete", confirmText?: string) => {
     if (confirmText && !window.confirm(confirmText)) return;
-    start(() => setInvoiceStatus(businessId, invoiceId, action));
+    start(async () => {
+      const result = await setInvoiceStatus(businessId, invoiceId, action);
+      if (result?.error) window.alert(result.error);
+    });
   };
   if (status === "draft") {
     return (
