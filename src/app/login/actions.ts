@@ -2,6 +2,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { authConfirmUrl, requestOrigin } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/auth-rules";
 
@@ -36,10 +37,10 @@ export async function signUp(_prev: LoginState, form: FormData): Promise<LoginSt
 
 /**
  * Where the confirmation email should land: this site's /auth/confirm.
- * Supabase only honours it if it matches an allowed Redirect URL.
+ * Supabase only honours it when the origin is an allowed Redirect URL.
+ * ledgerroll.com and propixel-tracker.vercel.app are both allowed.
  */
 async function confirmUrl(): Promise<string | undefined> {
-  const origin = (await headers()).get("origin");
-  if (!origin || !/^https:\/\/[^/]+$|^http:\/\/localhost(:\d+)?$/.test(origin)) return undefined;
-  return origin + "/auth/confirm";
+  const h = await headers();
+  return authConfirmUrl(requestOrigin((name) => h.get(name)));
 }

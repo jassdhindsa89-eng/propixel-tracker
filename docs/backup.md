@@ -1,4 +1,4 @@
-# Nightly backup
+# LedgerRoll nightly backup
 
 Every night at about 3:17 AM (BC time) a GitHub Actions job copies the
 whole database and every uploaded file to a Backblaze B2 bucket in Toronto.

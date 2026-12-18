@@ -1,8 +1,11 @@
 import { Suspense } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { BuiltBy, Wordmark } from "@/components/brand";
 import { requireUser } from "@/lib/auth";
 import { NewBusinessForm } from "./new-business-form";
+
+export const metadata = { title: "Welcome" };
 
 async function Home() {
   const { supabase, email } = await requireUser();
@@ -14,7 +17,8 @@ async function Home() {
     redirect(`/app/b/${pick.id}`);
   }
   return (
-    <main className="mx-auto w-full max-w-md space-y-6 p-6 pt-16">
+    <main className="mx-auto flex w-full max-w-md flex-1 flex-col space-y-6 p-6 pt-16">
+      <Wordmark href="/app" />
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Welcome</h1>
         <form action="/auth/signout" method="post">
@@ -27,6 +31,7 @@ async function Home() {
         <p className="text-slate-600">Add your business to get started. You can add more later from the menu.</p>
       )}
       <NewBusinessForm />
+      <BuiltBy className="mt-auto pt-10" />
     </main>
   );
 }
