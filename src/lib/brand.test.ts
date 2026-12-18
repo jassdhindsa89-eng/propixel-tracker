@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authConfirmUrl, requestOrigin, sentWithProduct } from "./brand";
+import { authConfirmUrl, passwordResetUrl, requestOrigin, sentWithProduct } from "./brand";
 
 describe("authConfirmUrl", () => {
   it("allows both production sites", () => {
@@ -24,6 +24,23 @@ describe("authConfirmUrl", () => {
     expect(authConfirmUrl("https://ledgerroll.com/auth/confirm")).toBeUndefined();
     expect(authConfirmUrl("")).toBeUndefined();
     expect(authConfirmUrl(null)).toBeUndefined();
+  });
+});
+
+describe("passwordResetUrl", () => {
+  it("lands on /auth/confirm with next=/reset-password on the current site", () => {
+    expect(passwordResetUrl("https://ledgerroll.com")).toBe("https://ledgerroll.com/auth/confirm?next=%2Freset-password");
+    expect(passwordResetUrl("http://localhost:3000")).toBe("http://localhost:3000/auth/confirm?next=%2Freset-password");
+    expect(passwordResetUrl("https://propixel-tracker.vercel.app")).toBe(
+      "https://propixel-tracker.vercel.app/auth/confirm?next=%2Freset-password",
+    );
+  });
+  it("falls back to the production site for unknown origins", () => {
+    expect(passwordResetUrl("https://evil.example")).toBe("https://ledgerroll.com/auth/confirm?next=%2Freset-password");
+    expect(passwordResetUrl(null)).toBe("https://ledgerroll.com/auth/confirm?next=%2Freset-password");
+  });
+  it("leaves the plain confirm URL unchanged without next", () => {
+    expect(authConfirmUrl("https://ledgerroll.com")).toBe("https://ledgerroll.com/auth/confirm");
   });
 });
 

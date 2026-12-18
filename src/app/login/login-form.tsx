@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useActionState, useState } from "react";
 import { signIn, signUp, type LoginState } from "./actions";
 
@@ -23,6 +24,13 @@ export function LoginForm({ next }: { next: string }) {
           className="mt-1 w-full rounded-lg border border-slate-300 p-3"
         />
       </label>
+      {mode === "in" && (
+        <p className="-mt-2 text-right">
+          <Link href="/forgot-password" className="text-sm text-sky-700">
+            Forgot password?
+          </Link>
+        </p>
+      )}
       {state.error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
       {state.info && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{state.info}</p>}
       <button disabled={pending} className="w-full rounded-lg bg-sky-700 p-3 font-semibold text-white disabled:opacity-50">
