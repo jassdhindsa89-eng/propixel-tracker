@@ -8,6 +8,7 @@ import { ClientInput, InvoiceInput } from "@/lib/invoices";
 import { loadInvoiceDoc, longDate, payInvoiceOf, pdfFileName } from "@/lib/invoice-doc";
 import { closePayLinks, ensurePayLink, syncStripePayments } from "@/lib/stripe-pay";
 import { invoicePdf } from "@/lib/pdf/invoice-pdf";
+import { sentWithProduct } from "@/lib/brand";
 import { escapeHtml, senderFor, sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
 
@@ -244,7 +245,8 @@ export async function sendInvoiceEmail(businessId: string, invoiceId: string, _p
   const i = doc.invoice;
   const brand = doc.business.brand_color || "#0f2f5f";
   const summary = [`Invoice: ${i.number}`, `Amount due: ${money(Math.max(i.balance, 0))}`, `Due: ${longDate(i.due_date)}`];
-  const text = [v.message, "", ...summary, ...(doc.payUrl ? ["", `Pay online by card: ${doc.payUrl}`] : []), "", "The invoice is attached as a PDF."].join("\n").trim();
+  const credit = sentWithProduct();
+  const text = [v.message, "", ...summary, ...(doc.payUrl ? ["", `Pay online by card: ${doc.payUrl}`] : []), "", "The invoice is attached as a PDF.", "", credit.text].join("\n").trim();
   const html =
     `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#0f172a">` +
     (v.message ? `<p>${escapeHtml(v.message).replace(/\n/g, "<br>")}</p>` : "") +
@@ -254,7 +256,9 @@ export async function sendInvoiceEmail(businessId: string, invoiceId: string, _p
     (doc.payUrl
       ? `<p style="margin:20px 0"><a href="${escapeHtml(doc.payUrl)}" style="background:${brand};color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:6px;display:inline-block">Pay ${escapeHtml(money(Math.max(i.balance, 0)))} online</a></p>`
       : "") +
-    `<p style="color:#475569">The invoice is attached as a PDF.</p></div>`;
+    `<p style="color:#475569">The invoice is attached as a PDF.</p>` +
+    credit.html +
+    `</div>`;
 
   const sent = await sendEmail({
     from: sender.from, to: v.to, cc: v.cc, replyTo: doc.business.email.trim(), subject: v.subject, text, html,

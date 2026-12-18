@@ -1,6 +1,9 @@
 import { Suspense } from "react";
+import { ProductAbout } from "@/components/brand";
 import { loadBusiness } from "@/lib/page-business";
 import { SettingsForm } from "./settings-form";
+
+export const metadata = { title: "Business details" };
 
 async function Settings({ params }: { params: PageProps<"/app/b/[businessId]/settings">["params"] }) {
   const { businessId } = await params;
@@ -17,6 +20,7 @@ async function Settings({ params }: { params: PageProps<"/app/b/[businessId]/set
         <span className="text-sky-700" aria-hidden>→</span>
       </a>
       <SettingsForm businessId={businessId} values={Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v === null ? "" : String(v)]))} />
+      <ProductAbout />
     </main>
   );
 }

@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { BuiltBy, Mark, Wordmark } from "@/components/brand";
+import { PRODUCT_NAME } from "@/lib/brand";
 import { Menu, menuItem } from "@/components/menu";
 import {
   CarIcon, ChartIcon, CheckIcon, GearIcon, UsersIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, MenuIcon, PlusIcon, ReceiptIcon,
@@ -111,18 +113,26 @@ function Nav({ base, onNavigate }: { base: string; onNavigate?: () => void }) {
 
 function Sidebar({ businesses, current, email, onNavigate }: { businesses: Business[]; current: Business; email: string; onNavigate?: () => void }) {
   return (
-    <div className="flex h-full flex-col gap-6 p-3">
-      <BusinessSwitcher businesses={businesses} current={current} />
-      <div className="flex-1">
+    <div className="flex h-full flex-col p-3">
+      <div className="px-2 pt-1">
+        <Wordmark href="/app" />
+      </div>
+      <div className="mt-4">
+        <BusinessSwitcher businesses={businesses} current={current} />
+      </div>
+      <div className="mt-6 flex-1">
         <Nav base={`/app/b/${current.id}`} onNavigate={onNavigate} />
       </div>
       <UserMenu email={email} />
+      <BuiltBy className="px-2 pt-3" />
     </div>
   );
 }
 
 export function Shell({ businesses, current, email, children }: { businesses: Business[]; current: Business; email: string; children: React.ReactNode }) {
   const [drawer, setDrawer] = useState(false);
+  const path = usePathname();
+  const onSettings = path.includes("/settings");
   // Remember the last business so /app opens it next time. Not sensitive:
   // the server re-checks membership before using it.
   useEffect(() => {
@@ -154,9 +164,17 @@ export function Shell({ businesses, current, email, children }: { businesses: Bu
           <button aria-label="Open menu" onClick={() => setDrawer(true)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100">
             <MenuIcon />
           </button>
-          <span className="truncate font-semibold">{current.name}</span>
+          <Link href={`/app/b/${current.id}`} className="flex min-w-0 items-center gap-2 font-semibold tracking-tight">
+            <Mark className="size-7" />
+            <span className="truncate">{PRODUCT_NAME}</span>
+          </Link>
         </header>
         <div className="flex-1">{children}</div>
+        {!onSettings && (
+          <footer className="border-t border-slate-200 px-4 py-3 lg:hidden print:hidden">
+            <BuiltBy />
+          </footer>
+        )}
       </div>
     </div>
   );
@@ -166,7 +184,8 @@ export function ShellSkeleton() {
   return (
     <div className="flex min-h-dvh">
       <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white p-3 lg:block">
-        <div className="h-12 animate-pulse rounded-xl bg-slate-100" />
+        <div className="mx-2 h-8 w-36 animate-pulse rounded-lg bg-slate-100" />
+        <div className="mt-4 h-12 animate-pulse rounded-xl bg-slate-100" />
         <div className="mt-6 space-y-2">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-9 animate-pulse rounded-lg bg-slate-100" />)}</div>
       </aside>
       <div className="flex-1 p-6"><div className="h-8 w-48 animate-pulse rounded bg-slate-200" /></div>

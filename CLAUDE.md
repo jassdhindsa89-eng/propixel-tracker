@@ -1,11 +1,13 @@
-# Pro Pixel Tracker: rules for AI coding sessions
+# LedgerRoll: rules for AI coding sessions
 
 @AGENTS.md
 
 ## Product
-One web app replacing three Apps Script tools: invoices and AR, expenses, and
+LedgerRoll (https://ledgerroll.com), built by Pro Pixel IT (https://propixelit.ca),
+is one web app replacing three Apps Script tools: invoices and AR, expenses, and
 vehicle mileage. One login can hold several businesses (for example a
 corporation and a sole-proprietor T2125 business). Their records never mix.
+https://propixel-tracker.vercel.app stays a valid host.
 
 ## Non-negotiable security rules
 - Every table that holds business data has `business_id uuid not null

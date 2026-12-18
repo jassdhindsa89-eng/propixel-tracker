@@ -1,6 +1,10 @@
 import { Suspense } from "react";
+import { BuiltBy, Wordmark } from "@/components/brand";
+import { PRODUCT_DESCRIPTION } from "@/lib/brand";
 import { safeNext } from "@/lib/auth-rules";
 import { LoginForm } from "./login-form";
+
+export const metadata = { title: "Sign in" };
 
 async function Form({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
   const { next } = await searchParams;
@@ -9,11 +13,15 @@ async function Form({ searchParams }: { searchParams: PageProps<"/login">["searc
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
-    <main className="mx-auto w-full max-w-sm p-6 pt-16">
-      <h1 className="mb-6 text-2xl font-semibold">Pro Pixel Tracker</h1>
-      <Suspense fallback={<p className="text-slate-600">Loading…</p>}>
-        <Form searchParams={searchParams} />
-      </Suspense>
+    <main className="mx-auto flex w-full max-w-sm flex-1 flex-col p-6 pt-16">
+      <Wordmark heading size="lg" />
+      <p className="mt-2 text-sm text-slate-600">{PRODUCT_DESCRIPTION}</p>
+      <div className="mt-8">
+        <Suspense fallback={<p className="text-slate-600">Loading…</p>}>
+          <Form searchParams={searchParams} />
+        </Suspense>
+      </div>
+      <BuiltBy className="mt-auto pt-10" />
     </main>
   );
 }

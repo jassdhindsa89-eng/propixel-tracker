@@ -1,5 +1,6 @@
 import "server-only";
 import { Defs, Document, Font, Image, LinearGradient, Link, Page, Rect, Stop, StyleSheet, Svg, Text, View, renderToBuffer } from "@react-pdf/renderer";
+import { PRODUCT_NAME } from "@/lib/brand";
 import { money } from "@/lib/format";
 import { longDate, type InvoiceDoc } from "@/lib/invoice-doc";
 import { DEFAULT_ACCENT, DEFAULT_BRAND, noteLines, paymentBlocks, rateLabel, termsLabel } from "@/lib/invoice-design";
@@ -59,7 +60,7 @@ function InvoicePdf({ d }: { d: InvoiceDoc }) {
   const hstRate = rateLabel(i.hst, i.subtotal);
 
   return (
-    <Document title={`Invoice ${i.number}`} author={b.legal_name || b.name} creator="Pro Pixel Tracker">
+    <Document title={`Invoice ${i.number}`} author={b.legal_name || b.name} creator={PRODUCT_NAME}>
       <Page size="LETTER" style={s.page}>
         {/* Letterhead */}
         <View style={s.row}>
