@@ -5,11 +5,9 @@ import { z } from "zod";
 import { authConfirmUrl, requestOrigin } from "@/lib/brand";
 import { createClient } from "@/lib/supabase/server";
 import { safeNext } from "@/lib/auth-rules";
+import { EmailSchema, PasswordSchema } from "@/lib/password-reset";
 
-const Credentials = z.object({
-  email: z.string().trim().toLowerCase().email().max(254),
-  password: z.string().min(12, "Use at least 12 characters.").max(128),
-});
+const Credentials = z.object({ email: EmailSchema, password: PasswordSchema });
 
 export type LoginState = { error?: string; info?: string };
 

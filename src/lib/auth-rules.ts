@@ -23,8 +23,48 @@ export function requiredRedirect(path: string, s: AuthState): string | null {
   return null;
 }
 
-/** Only allow same-site relative paths after sign-in (no open redirects). */
+const SAFE_BASE = "http://same.site";
+
+/**
+ * Only allow same-site relative paths after sign-in (no open redirects).
+ * Rejects `//host`, `/\host`, absolute URLs, and control characters or
+ * backslashes anywhere (browsers drop tabs and newlines, so `/\t/host` would
+ * otherwise become `//host`).
+ */
 export function safeNext(next: string | null | undefined): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return PROTECTED_PREFIX;
+  if (!next || !next.startsWith("/") || next.startsWith("//") || /[\u0000-\u001f\u007f\\]/.test(next)) {
+    return PROTECTED_PREFIX;
+  }
+  try {
+    if (new URL(next, SAFE_BASE).origin !== SAFE_BASE) return PROTECTED_PREFIX;
+  } catch {
+    return PROTECTED_PREFIX;
+  }
   return next;
+}
+
+export const RESET_PASSWORD_PATH = "/reset-password";
+
+/** What arrived on /auth/confirm, reduced to what the redirect depends on. */
+export type ConfirmOutcome = {
+  /** Raw `next` query value from the email link. */
+  next: string | null;
+  /** Raw `type` query value (token_hash links). */
+  type: string | null;
+  /** True when Supabase accepted the code or token. */
+  verified: boolean;
+};
+
+/**
+ * Where /auth/confirm sends the browser. Password-recovery links go straight
+ * to /reset-password (an aal1 session is enough there; the user signs in with
+ * MFA afterwards), even when the link is expired, so the page can explain and
+ * offer a new link. Everything else keeps the sign-in -> MFA path.
+ */
+export function confirmRedirect({ next, type, verified }: ConfirmOutcome): string {
+  const target = safeNext(next);
+  const recovery = type === "recovery" || target === RESET_PASSWORD_PATH;
+  if (recovery) return verified ? RESET_PASSWORD_PATH : RESET_PASSWORD_PATH + "?error=expired";
+  if (!verified) return "/login";
+  return "/mfa?next=" + encodeURIComponent(target);
 }

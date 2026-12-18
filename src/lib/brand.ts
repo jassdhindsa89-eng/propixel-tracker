@@ -21,14 +21,30 @@ const LOCAL_ORIGIN = /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/;
 /** Preview deployments of this Vercel project, besides the production alias. */
 const PREVIEW_ORIGIN = /^https:\/\/propixel-tracker-[a-z0-9-]+\.vercel\.app$/;
 
-/** Confirmation URL for an allowed site, or nothing when the origin is not one of ours. */
-export function authConfirmUrl(origin: string | null | undefined): string | undefined {
+/**
+ * Confirmation URL for an allowed site, or nothing when the origin is not one
+ * of ours. `next` is where /auth/confirm should send the browser afterwards;
+ * the route re-checks it with safeNext, so this only carries it.
+ */
+export function authConfirmUrl(origin: string | null | undefined, next?: string): string | undefined {
   if (!origin) return undefined;
   const allowed =
     (AUTH_SITE_ORIGINS as readonly string[]).includes(origin) ||
     LOCAL_ORIGIN.test(origin) ||
     PREVIEW_ORIGIN.test(origin);
-  return allowed ? `${origin}/auth/confirm` : undefined;
+  if (!allowed) return undefined;
+  const base = `${origin}/auth/confirm`;
+  return next ? `${base}?next=${encodeURIComponent(next)}` : base;
+}
+
+/**
+ * Where a password-reset email should land: /auth/confirm on the site the
+ * person is using, then /reset-password. Falls back to the production site
+ * so the link never lands on an unhandled page.
+ */
+export function passwordResetUrl(origin: string | null | undefined): string {
+  const next = "/reset-password";
+  return authConfirmUrl(origin, next) ?? `${PRODUCT_URL}/auth/confirm?next=${encodeURIComponent(next)}`;
 }
 
 /**

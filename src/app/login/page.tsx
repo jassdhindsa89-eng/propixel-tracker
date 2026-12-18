@@ -7,8 +7,17 @@ import { LoginForm } from "./login-form";
 export const metadata = { title: "Sign in" };
 
 async function Form({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
-  const { next } = await searchParams;
-  return <LoginForm next={safeNext(typeof next === "string" ? next : null)} />;
+  const { next, reset } = await searchParams;
+  return (
+    <>
+      {reset === "1" && (
+        <p role="status" className="mb-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">
+          Your password has been updated. Sign in with your new password.
+        </p>
+      )}
+      <LoginForm next={safeNext(typeof next === "string" ? next : null)} />
+    </>
+  );
 }
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
