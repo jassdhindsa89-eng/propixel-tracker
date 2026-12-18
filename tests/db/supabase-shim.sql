@@ -41,3 +41,11 @@ create table if not exists storage.objects (
 alter table storage.objects enable row level security;
 grant select, insert, update, delete on storage.objects to authenticated;
 grant select on storage.buckets to authenticated;
+
+-- Supabase grants anon and authenticated full access to every new table,
+-- view, sequence and function in public. The migrations have to revoke that
+-- and grant back only what they intend. Without these defaults, a plain
+-- Postgres would hide the gap.
+alter default privileges for role postgres in schema public grant all on tables to anon, authenticated;
+alter default privileges for role postgres in schema public grant all on sequences to anon, authenticated;
+alter default privileges for role postgres in schema public grant all on functions to anon, authenticated;

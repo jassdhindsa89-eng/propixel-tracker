@@ -15,6 +15,11 @@ begin
   raise notice 'ok   %', what;
 end $$;
 
+-- New functions are not executable by PUBLIC. The tests call these after
+-- set role authenticated, so that role needs an explicit grant.
+grant execute on function pg_temp.act_as(uuid) to authenticated;
+grant execute on function pg_temp.check(boolean, text) to authenticated;
+
 -- 1. Every table in public has row level security on ---------------------
 reset role;
 select pg_temp.check(
@@ -478,6 +483,378 @@ do $$ begin
 exception when insufficient_privilege then
   raise notice 'ok   B cannot add pay links to A''s invoices';
 end $$;
+reset role;
+
+-- 16. Grants: anon and authenticated stay least-privilege -------------------
+-- The shim turns on Supabase's default privileges before the migrations run.
+-- Applying the harden migration a second time must leave the same result.
+\ir ../../supabase/migrations/20261222000000_harden_grants.sql
+
+do $$
+declare
+  leaked text;
+begin
+  select string_agg(format('%s %s', c.relname, p.priv), ', ' order by c.relname, p.priv)
+    into leaked
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) as p(priv)
+  where n.nspname = 'public'
+    and c.relkind in ('r', 'v', 'p')
+    and has_table_privilege('anon', c.oid, p.priv);
+  if leaked is not null then
+    raise exception 'FAIL: anon has table privileges: %', leaked;
+  end if;
+  raise notice 'ok   anon has no privileges on public tables or views';
+end $$;
+
+do $$
+declare
+  leaked text;
+begin
+  select string_agg(format('%s.%s %s', c.relname, a.attname, p.priv), ', ' order by c.relname, a.attname, p.priv)
+    into leaked
+  from pg_attribute a
+  join pg_class c on c.oid = a.attrelid
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('REFERENCES')) as p(priv)
+  where n.nspname = 'public'
+    and c.relkind in ('r', 'v')
+    and a.attnum > 0 and not a.attisdropped
+    and has_column_privilege('anon', a.attrelid, a.attnum, p.priv);
+  if leaked is not null then
+    raise exception 'FAIL: anon has column privileges: %', leaked;
+  end if;
+  raise notice 'ok   anon has no column privileges on public tables or views';
+end $$;
+
+do $$
+declare
+  leaked text;
+begin
+  select string_agg(p.proname, ', ' order by p.proname) into leaked
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'EXECUTE');
+  if leaked is not null then
+    raise exception 'FAIL: anon can execute: %', leaked;
+  end if;
+  if (
+    select count(*) from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.prosecdef
+      and p.proname in ('create_business', 'documents_to_expense', 'is_member', 'is_owner', 'save_invoice', 'set_invoice_status')
+  ) <> 6 then
+    raise exception 'FAIL: expected 6 security definer functions in public';
+  end if;
+  raise notice 'ok   anon cannot execute security definer functions or any other public function';
+end $$;
+
+do $$
+declare
+  extra text;
+  missing text;
+begin
+  create temporary table expected_fn (proname text) on commit drop;
+  insert into expected_fn values
+    ('is_member'), ('is_owner'), ('create_business'), ('tax_rate_on'),
+    ('save_invoice'), ('set_invoice_status');
+
+  select string_agg(p.proname, ', ' order by p.proname) into extra
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'EXECUTE')
+    and p.proname not in (select proname from expected_fn);
+  select string_agg(proname, ', ' order by proname) into missing
+  from expected_fn
+  where not exists (
+    select 1 from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = expected_fn.proname
+      and has_function_privilege('authenticated', p.oid, 'EXECUTE')
+  );
+  if extra is not null or missing is not null then
+    raise exception 'FAIL: authenticated function grants extra [%] missing [%]', extra, missing;
+  end if;
+  if has_function_privilege('authenticated', 'public.documents_to_expense()', 'EXECUTE')
+     or has_function_privilege('anon', 'public.documents_to_expense()', 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.businesses_guard()', 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.documents_guard()', 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.expenses_guard()', 'EXECUTE') then
+    raise exception 'FAIL: a trigger function is executable by anon or authenticated';
+  end if;
+  raise notice 'ok   authenticated can execute only the functions the schema grants';
+end $$;
+
+do $$
+declare
+  extra text;
+  missing text;
+begin
+  create temporary table expected_grant (relname text, priv text) on commit drop;
+  insert into expected_grant values
+    ('businesses', 'SELECT'), ('businesses', 'UPDATE'), ('businesses', 'DELETE'),
+    ('business_members', 'SELECT'), ('business_members', 'INSERT'), ('business_members', 'UPDATE'), ('business_members', 'DELETE'),
+    ('tax_rates', 'SELECT'),
+    ('documents', 'SELECT'), ('documents', 'INSERT'), ('documents', 'UPDATE'), ('documents', 'DELETE'),
+    ('ai_usage', 'SELECT'), ('ai_usage', 'INSERT'),
+    ('expenses', 'SELECT'), ('expenses', 'INSERT'), ('expenses', 'UPDATE'), ('expenses', 'DELETE'),
+    ('clients', 'SELECT'), ('clients', 'INSERT'), ('clients', 'UPDATE'), ('clients', 'DELETE'),
+    ('invoices', 'SELECT'),
+    ('invoice_lines', 'SELECT'),
+    ('invoice_payments', 'SELECT'), ('invoice_payments', 'INSERT'), ('invoice_payments', 'DELETE'),
+    ('invoice_emails', 'SELECT'), ('invoice_emails', 'INSERT'),
+    ('invoice_pay_links', 'SELECT'), ('invoice_pay_links', 'INSERT'),
+    ('invoice_balances', 'SELECT');
+
+  select string_agg(format('%s %s', relname, priv), ', ' order by relname, priv) into extra
+  from (
+    select c.relname, p.priv
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) as p(priv)
+    where n.nspname = 'public' and c.relkind in ('r', 'v', 'p')
+      and has_table_privilege('authenticated', c.oid, p.priv)
+    except
+    select relname, priv from expected_grant
+  ) d;
+  select string_agg(format('%s %s', relname, priv), ', ' order by relname, priv) into missing
+  from (
+    select relname, priv from expected_grant
+    except
+    select c.relname, p.priv
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) as p(priv)
+    where n.nspname = 'public' and c.relkind in ('r', 'v', 'p')
+      and has_table_privilege('authenticated', c.oid, p.priv)
+  ) d;
+  if extra is not null or missing is not null then
+    raise exception 'FAIL: authenticated table grants extra [%] missing [%]', extra, missing;
+  end if;
+  raise notice 'ok   authenticated has exactly the table and view privileges the schema grants';
+end $$;
+
+select pg_temp.check(
+  has_table_privilege('authenticated', 'public.invoices', 'SELECT')
+  and not has_table_privilege('authenticated', 'public.invoices', 'INSERT')
+  and not has_table_privilege('authenticated', 'public.invoices', 'UPDATE')
+  and not has_table_privilege('authenticated', 'public.invoices', 'DELETE')
+  and has_table_privilege('authenticated', 'public.invoice_lines', 'SELECT')
+  and not has_table_privilege('authenticated', 'public.invoice_lines', 'INSERT')
+  and not has_table_privilege('authenticated', 'public.invoice_lines', 'UPDATE')
+  and not has_table_privilege('authenticated', 'public.invoice_lines', 'DELETE')
+  and has_table_privilege('authenticated', 'public.tax_rates', 'SELECT')
+  and not has_table_privilege('authenticated', 'public.tax_rates', 'INSERT')
+  and not has_table_privilege('authenticated', 'public.tax_rates', 'UPDATE')
+  and not has_table_privilege('authenticated', 'public.tax_rates', 'DELETE')
+  and has_table_privilege('authenticated', 'public.invoice_balances', 'SELECT')
+  and not has_table_privilege('authenticated', 'public.invoice_balances', 'INSERT')
+  and not has_table_privilege('authenticated', 'public.invoice_balances', 'UPDATE')
+  and not has_table_privilege('authenticated', 'public.invoice_balances', 'DELETE')
+  and not has_table_privilege('anon', 'public.invoice_balances', 'SELECT')
+  and not has_table_privilege('anon', 'public.invoice_balances', 'INSERT')
+  and not has_table_privilege('anon', 'public.invoice_balances', 'UPDATE')
+  and not has_table_privilege('anon', 'public.invoices', 'SELECT')
+  and not has_table_privilege('anon', 'public.tax_rates', 'SELECT'),
+  'invoices, lines, tax rates and balances keep their restricted grants'
+);
+
+select pg_temp.check(
+  has_column_privilege('authenticated', 'public.invoice_pay_links', 'active', 'UPDATE')
+  and not has_table_privilege('authenticated', 'public.invoice_pay_links', 'UPDATE')
+  and not has_table_privilege('authenticated', 'public.invoice_pay_links', 'DELETE')
+  and not has_table_privilege('anon', 'public.invoice_pay_links', 'SELECT')
+  and not has_table_privilege('anon', 'public.invoice_pay_links', 'UPDATE')
+  and not exists (
+    select 1
+    from pg_attribute a
+    join pg_class c on c.oid = a.attrelid
+    where c.relname = 'invoice_pay_links' and c.relnamespace = 'public'::regnamespace
+      and a.attnum > 0 and not a.attisdropped and a.attname <> 'active'
+      and has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')
+  ),
+  'authenticated can update only invoice_pay_links.active'
+);
+
+do $$
+declare
+  leaked text;
+begin
+  select string_agg(format('%s %s', c.relname, p.priv), ', ' order by c.relname, p.priv) into leaked
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join (values ('USAGE'), ('SELECT'), ('UPDATE')) as p(priv)
+  where n.nspname = 'public' and c.relkind = 'S'
+    and (
+      has_sequence_privilege('anon', c.oid, p.priv)
+      or has_sequence_privilege('authenticated', c.oid, p.priv)
+    );
+  if leaked is not null then
+    raise exception 'FAIL: sequence privileges: %', leaked;
+  end if;
+  raise notice 'ok   anon and authenticated have no privileges on public sequences';
+end $$;
+
+-- A table created after the migration must not pick the old defaults back up.
+create table public._grant_probe (id int);
+create view public._grant_probe_v as select 1 as n;
+create sequence public._grant_probe_seq;
+create function public._grant_probe_fn() returns integer language sql as $$ select 1 $$;
+select pg_temp.check(
+  not has_table_privilege('anon', 'public._grant_probe', 'SELECT')
+  and not has_table_privilege('anon', 'public._grant_probe', 'INSERT')
+  and not has_table_privilege('anon', 'public._grant_probe', 'UPDATE')
+  and not has_table_privilege('anon', 'public._grant_probe', 'DELETE')
+  and not has_table_privilege('authenticated', 'public._grant_probe', 'SELECT')
+  and not has_table_privilege('authenticated', 'public._grant_probe', 'INSERT')
+  and not has_table_privilege('authenticated', 'public._grant_probe', 'UPDATE')
+  and not has_table_privilege('authenticated', 'public._grant_probe', 'DELETE')
+  and not has_table_privilege('anon', 'public._grant_probe_v', 'SELECT')
+  and not has_table_privilege('authenticated', 'public._grant_probe_v', 'SELECT')
+  and not has_sequence_privilege('anon', 'public._grant_probe_seq', 'USAGE')
+  and not has_sequence_privilege('authenticated', 'public._grant_probe_seq', 'USAGE')
+  and not has_function_privilege('anon', 'public._grant_probe_fn()', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'public._grant_probe_fn()', 'EXECUTE'),
+  'new public tables, views, sequences and functions are not granted to anon or authenticated'
+);
+drop function public._grant_probe_fn();
+drop sequence public._grant_probe_seq;
+drop view public._grant_probe_v;
+drop table public._grant_probe;
+
+-- Privilege checks above read the catalog. These try the calls, because a
+-- grant with no policy fails differently from a missing grant.
+set role anon;
+do $$ begin
+  perform 1 from public.invoice_balances;
+  raise exception 'FAIL: anon read invoice_balances';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot read invoice_balances';
+end $$;
+do $$ begin
+  perform 1 from public.invoices;
+  raise exception 'FAIL: anon read invoices';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot read invoices';
+end $$;
+do $$ begin
+  perform 1 from public.invoice_lines;
+  raise exception 'FAIL: anon read invoice_lines';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot read invoice_lines';
+end $$;
+do $$ begin
+  perform 1 from public.tax_rates;
+  raise exception 'FAIL: anon read tax_rates';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot read tax_rates';
+end $$;
+do $$ begin
+  perform 1 from public.invoice_pay_links;
+  raise exception 'FAIL: anon read invoice_pay_links';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot read invoice_pay_links';
+end $$;
+do $$ begin
+  perform public.is_member('00000000-0000-0000-0000-000000000000');
+  raise exception 'FAIL: anon executed is_member';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot execute is_member';
+end $$;
+do $$ begin
+  perform public.is_owner('00000000-0000-0000-0000-000000000000');
+  raise exception 'FAIL: anon executed is_owner';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot execute is_owner';
+end $$;
+do $$ begin
+  perform public.create_business('Ghost', 'corporation', 'BC');
+  raise exception 'FAIL: anon executed create_business';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot execute create_business';
+end $$;
+do $$ begin
+  perform public.save_invoice(null, null, null, 'X', '2026-01-01', '2026-01-02', '', '[]'::jsonb);
+  raise exception 'FAIL: anon executed save_invoice';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot execute save_invoice';
+end $$;
+do $$ begin
+  perform public.set_invoice_status('00000000-0000-0000-0000-000000000000', 'void');
+  raise exception 'FAIL: anon executed set_invoice_status';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot execute set_invoice_status';
+end $$;
+do $$ begin
+  perform public.documents_to_expense();
+  raise exception 'FAIL: anon executed documents_to_expense';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot execute documents_to_expense';
+end $$;
+reset role;
+
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+do $$ begin
+  update public.invoices set notes = notes;
+  raise exception 'FAIL: authenticated updated invoices';
+exception when insufficient_privilege then
+  raise notice 'ok   authenticated cannot update invoices';
+end $$;
+do $$ begin
+  delete from public.invoices;
+  raise exception 'FAIL: authenticated deleted invoices';
+exception when insufficient_privilege then
+  raise notice 'ok   authenticated cannot delete invoices';
+end $$;
+do $$ begin
+  update public.invoice_lines set description = description;
+  raise exception 'FAIL: authenticated updated invoice_lines';
+exception when insufficient_privilege then
+  raise notice 'ok   authenticated cannot update invoice lines';
+end $$;
+do $$ begin
+  delete from public.invoice_lines;
+  raise exception 'FAIL: authenticated deleted invoice_lines';
+exception when insufficient_privilege then
+  raise notice 'ok   authenticated cannot delete invoice lines';
+end $$;
+do $$ begin
+  update public.tax_rates set gst = gst;
+  raise exception 'FAIL: authenticated updated tax_rates';
+exception when insufficient_privilege then
+  raise notice 'ok   authenticated cannot update tax rates';
+end $$;
+do $$ begin
+  delete from public.tax_rates;
+  raise exception 'FAIL: authenticated deleted tax_rates';
+exception when insufficient_privilege then
+  raise notice 'ok   authenticated cannot delete tax rates';
+end $$;
+do $$ begin
+  update public.invoice_pay_links set url = 'https://evil.example/pay';
+  raise exception 'FAIL: authenticated changed a pay link url';
+exception when insufficient_privilege then
+  raise notice 'ok   authenticated cannot update pay link columns other than active';
+end $$;
+do $$ begin
+  delete from public.invoice_pay_links;
+  raise exception 'FAIL: authenticated deleted a pay link';
+exception when insufficient_privilege then
+  raise notice 'ok   authenticated cannot delete pay links';
+end $$;
+do $$ begin
+  perform public.documents_to_expense();
+  raise exception 'FAIL: authenticated executed documents_to_expense';
+exception when insufficient_privilege then
+  raise notice 'ok   authenticated cannot execute documents_to_expense';
+end $$;
+-- Switching a link off is still allowed, and only that column.
+update public.invoice_pay_links set active = false where link_id = 'plink_a1';
+select pg_temp.check(
+  (select not active from public.invoice_pay_links where link_id = 'plink_a1'),
+  'authenticated can still switch a pay link off'
+);
 reset role;
 
 \echo 'ALL DATABASE TESTS PASSED'
