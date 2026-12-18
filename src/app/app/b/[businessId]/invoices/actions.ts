@@ -6,7 +6,7 @@ import { requireUser } from "@/lib/auth";
 import { isoDate, moneyField, type ConfirmedDocument } from "@/lib/documents";
 import { ClientInput, InvoiceInput } from "@/lib/invoices";
 import { loadInvoiceDoc, longDate, payInvoiceOf, pdfFileName } from "@/lib/invoice-doc";
-import { ensurePayLink, syncStripePayments } from "@/lib/stripe-pay";
+import { closePayLinks, ensurePayLink, syncStripePayments } from "@/lib/stripe-pay";
 import { invoicePdf } from "@/lib/pdf/invoice-pdf";
 import { escapeHtml, senderFor, sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
@@ -153,9 +153,15 @@ async function fileSourceDocument(supabase: Awaited<ReturnType<typeof requireUse
     .in("status", ["needs_review", "confirmed"]);
 }
 
-export async function setInvoiceStatus(businessId: string, invoiceId: string, action: "send" | "void" | "delete"): Promise<void> {
+export async function setInvoiceStatus(businessId: string, invoiceId: string, action: "send" | "void" | "delete"): Promise<{ error?: string } | void> {
   if (!Id.safeParse(businessId).success || !Id.safeParse(invoiceId).success || !["send", "void", "delete"].includes(action)) return;
   const { supabase } = await requireUser();
+  // Record any card payment already taken and switch the pay link off
+  // while the invoice can still accept a payment. If a link is still
+  // active afterwards, leave the invoice sent so the next try can finish it.
+  if (action === "void" && !(await closePayLinks(supabase, businessId, invoiceId))) {
+    return { error: "The online payment link is still active, so the invoice was not voided. Please try again." };
+  }
   await supabase.rpc("set_invoice_status", { p_invoice_id: invoiceId, p_action: action });
   refresh(businessId);
   if (action === "delete") redirect(`/app/b/${businessId}/invoices`);
