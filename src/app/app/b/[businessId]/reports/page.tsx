@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { todayIn } from "@/lib/business";
+import { allocateTrips, formatKm, summarizeMileage } from "@/lib/cra-mileage";
 import { EXPENSE_COLUMNS, summarize, type Expense } from "@/lib/expenses";
 import { money } from "@/lib/format";
 import { pickYear } from "@/lib/year";
@@ -33,24 +34,19 @@ async function Reports({ params, searchParams }: Pick<Props, "params" | "searchP
   const sp = await searchParams;
   const year = pickYear(sp.year, today.slice(0, 4));
   const quarter = typeof sp.q === "string" && /^[1-4]$/.test(sp.q) ? +sp.q : 0;
-  const { data } = await supabase
-    .from("expenses")
-    .select(EXPENSE_COLUMNS)
-    .eq("business_id", businessId)
-    .gte("expense_date", `${year}-01-01`)
-    .lte("expense_date", `${year}-12-31`)
-    .limit(20000);
+  const [{ data }, { data: invs }, { data: mileRows }] = await Promise.all([
+    supabase.from("expenses").select(EXPENSE_COLUMNS).eq("business_id", businessId)
+      .gte("expense_date", `${year}-01-01`).lte("expense_date", `${year}-12-31`).limit(20000),
+    supabase.from("invoices").select("issue_date, subtotal_cents, gst_cents, hst_cents, pst_cents, qst_cents")
+      .eq("business_id", businessId).eq("status", "sent")
+      .gte("issue_date", `${year}-01-01`).lte("issue_date", `${year}-12-31`).limit(20000),
+    supabase.from("mileage_trips").select("id, trip_date, distance_km, province_code, created_at")
+      .eq("business_id", businessId)
+      .gte("trip_date", `${year}-01-01`).lte("trip_date", `${year}-12-31`).limit(8000),
+  ]);
   const expenses = (data ?? []) as Expense[];
   const s = summarize(expenses);
   // Income: sent invoices by invoice date (accrual, as CRA expects for GST/HST). Drafts and void don't count.
-  const { data: invs } = await supabase
-    .from("invoices")
-    .select("issue_date, subtotal_cents, gst_cents, hst_cents, pst_cents, qst_cents")
-    .eq("business_id", businessId)
-    .eq("status", "sent")
-    .gte("issue_date", `${year}-01-01`)
-    .lte("issue_date", `${year}-12-31`)
-    .limit(20000);
   const income = Array(12).fill(0) as number[];
   for (const i of invs ?? []) income[+i.issue_date.slice(5, 7) - 1]! += i.subtotal_cents;
   const sales = income.reduce((a, b) => a + b, 0);
@@ -67,6 +63,13 @@ async function Reports({ params, searchParams }: Pick<Props, "params" | "searchP
   const line103 = pSales.reduce((a, i) => a + i.gst_cents + i.hst_cents, 0);
   const line106 = summarize(expenses.filter((e) => inPeriod(e.expense_date))).all.itc;
   const line109 = line103 - line106;
+  const mileage = summarizeMileage(allocateTrips((mileRows ?? []).map((row) => ({
+    id: String(row.id),
+    tripDate: String(row.trip_date).slice(0, 10),
+    createdAt: String(row.created_at),
+    distanceKm: Number(row.distance_km),
+    provinceCode: row.province_code == null ? null : String(row.province_code),
+  })), biz.province));
   const base = `/app/b/${businessId}`;
   const thisYear = +today.slice(0, 4);
 
@@ -107,6 +110,17 @@ async function Reports({ params, searchParams }: Pick<Props, "params" | "searchP
           {s.otherCurrency} expenses are in another currency and are left out of these totals. Change them to the CAD amount from your statement.
         </p>
       )}
+
+      <Card title="Mileage allowance" note="The CRA per-kilometre allowance for this year. It is not included in the expense total above, so fuel receipts are not counted twice. A sole proprietor on Form T2125 usually claims actual vehicle costs instead, using business kilometres divided by total kilometres. An estimate for you and your accountant, not a filing.">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <dl className="grid grid-cols-3 gap-6 text-sm">
+            <div><dt className="text-slate-500">Business km</dt><dd className="text-xl font-semibold tabular-nums">{formatKm(mileage.totalKm)}</dd></div>
+            <div><dt className="text-slate-500">CRA allowance</dt><dd className="text-xl font-semibold tabular-nums">{money(mileage.deductibleAmount)}</dd></div>
+            <div><dt className="text-slate-500">Trips</dt><dd className="text-xl font-semibold tabular-nums">{mileage.trips}</dd></div>
+          </dl>
+          <Link href={`${base}/mileage?year=${year}`} className="text-sm font-medium text-sky-700 hover:underline">Open the logbook</Link>
+        </div>
+      </Card>
 
       <Card title="Income and expenses by month">
         <GroupedColumns labels={MONTHS} series={[

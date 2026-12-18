@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { todayIn } from "@/lib/business";
 import type { ConfirmedDocument } from "@/lib/documents";
+import { allocateTrips, formatKm, summarizeMileage } from "@/lib/cra-mileage";
 import { money } from "@/lib/format";
 import { AlertIcon, CarIcon, ChartIcon, UploadIcon } from "@/components/icons";
 
@@ -46,14 +47,23 @@ async function Overview({ params }: { params: Params }) {
   const thisMonth = cad.filter((c) => c.document_date.startsWith(month));
   const thisYear = cad.filter((c) => c.document_date.startsWith(year));
   const review = (docs ?? []).filter((d) => d.status === "needs_review").length;
-  const [{ data: sent }, { data: bal }] = await Promise.all([
+  const [{ data: sent }, { data: bal }, { data: mileRows }] = await Promise.all([
     supabase.from("invoices").select("id, due_date").eq("business_id", businessId).eq("status", "sent"),
     supabase.from("invoice_balances").select("invoice_id, balance_cents").eq("business_id", businessId),
+    supabase.from("mileage_trips").select("id, trip_date, distance_km, province_code, created_at")
+      .eq("business_id", businessId).gte("trip_date", `${year}-01-01`).lte("trip_date", `${year}-12-31`).limit(8000),
   ]);
   const balance = new Map((bal ?? []).map((b) => [b.invoice_id, b.balance_cents as number]));
   const open = (sent ?? []).filter((i) => (balance.get(i.id) ?? 0) > 0);
   const owed = open.reduce((a, i) => a + (balance.get(i.id) ?? 0), 0);
   const overdue = open.filter((i) => i.due_date < today).length;
+  const mileage = summarizeMileage(allocateTrips((mileRows ?? []).map((row) => ({
+    id: String(row.id),
+    tripDate: String(row.trip_date).slice(0, 10),
+    createdAt: String(row.created_at),
+    distanceKm: Number(row.distance_km),
+    provinceCode: row.province_code == null ? null : String(row.province_code),
+  })), business.province));
   const base = `/app/b/${businessId}`;
   const monthName = new Date(`${month}-15T12:00:00Z`).toLocaleString("en-CA", { month: "long", timeZone: "UTC" });
 
@@ -118,18 +128,17 @@ async function Overview({ params }: { params: Params }) {
               <div className="text-sm text-slate-600">Charts, category summary, GST credits, Excel download.</div>
             </div>
           </Link>
-          <h2 className="pt-2 font-semibold">Coming next</h2>
-          {[
-            { icon: CarIcon, title: "Mileage", text: "CRA mileage log and the vehicle deduction." },
-          ].map(({ icon: Icon, title, text }) => (
-            <div key={title} className="flex gap-3 rounded-xl border border-dashed border-slate-300 p-4">
-              <Icon className="mt-0.5 shrink-0 text-slate-400" />
-              <div>
-                <div className="font-medium">{title}</div>
-                <div className="text-sm text-slate-600">{text}</div>
+          <Link href={`${base}/mileage`} className="flex gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:-translate-y-0.5 hover:border-sky-600 hover:shadow-sm">
+            <CarIcon className="mt-0.5 shrink-0 text-sky-700" />
+            <div>
+              <div className="font-medium">Mileage</div>
+              <div className="text-sm text-slate-600">
+                {mileage.trips
+                  ? `${formatKm(mileage.totalKm)} km · ${money(mileage.deductibleAmount)} CRA allowance`
+                  : "CRA logbook and the per-kilometre allowance."}
               </div>
             </div>
-          ))}
+          </Link>
         </div>
       </section>
     </main>
