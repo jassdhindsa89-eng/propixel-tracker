@@ -32,6 +32,16 @@ grant update (active) on public.invoice_pay_links to authenticated;
 
 grant select on public.invoice_balances to authenticated;
 
+-- mileage_trips is created by a later migration. Re-applying this file
+-- (the isolation tests do) must put its grants back after the revoke above.
+do $mileage_grants$
+begin
+  if to_regclass('public.mileage_trips') is not null then
+    grant select, insert, update, delete on public.mileage_trips to authenticated;
+  end if;
+end
+$mileage_grants$;
+
 -- Callable functions. Trigger functions stay revoked, so they are not RPC
 -- endpoints. The table owner can still fire them.
 grant execute on function public.is_member(uuid) to authenticated;

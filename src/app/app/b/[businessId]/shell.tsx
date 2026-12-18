@@ -78,13 +78,11 @@ function Nav({ base, onNavigate }: { base: string; onNavigate?: () => void }) {
     { href: base, label: "Overview", icon: HomeIcon, active: path === base },
     { href: `${base}/documents`, label: "Documents", icon: DocIcon, active: path.startsWith(`${base}/documents`) },
     { href: `${base}/expenses`, label: "Expenses", icon: ReceiptIcon, active: path.startsWith(`${base}/expenses`) },
+    { href: `${base}/mileage`, label: "Mileage", icon: CarIcon, active: path.startsWith(`${base}/mileage`) },
     { href: `${base}/invoices`, label: "Invoices", icon: InvoiceIcon, active: path.startsWith(`${base}/invoices`) },
     { href: `${base}/clients`, label: "Clients", icon: UsersIcon, active: path.startsWith(`${base}/clients`) },
     { href: `${base}/reports`, label: "Reports", icon: ChartIcon, active: path.startsWith(`${base}/reports`) },
     { href: `${base}/settings`, label: "Business details", icon: GearIcon, active: path.startsWith(`${base}/settings`) },
-  ];
-  const soon = [
-    { label: "Mileage", icon: CarIcon },
   ];
   return (
     <nav className="space-y-1" aria-label="Sections">
@@ -100,12 +98,6 @@ function Nav({ base, onNavigate }: { base: string; onNavigate?: () => void }) {
         >
           <Icon className={active ? "text-sky-700" : "text-slate-400"} /> {label}
         </Link>
-      ))}
-      {soon.map(({ label, icon: Icon }) => (
-        <span key={label} className="flex cursor-default items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-400" title="Coming soon">
-          <Icon /> {label}
-          <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-500">Soon</span>
-        </span>
       ))}
     </nav>
   );

@@ -19,6 +19,11 @@ as $$
 $$;
 grant execute on function auth.uid() to anon, authenticated;
 
+-- Just enough of auth.users for foreign keys. Supabase provides the real table.
+create table if not exists auth.users (
+  id uuid primary key
+);
+
 -- Storage: just enough of Supabase's storage schema for the bucket and
 -- object policies in the migrations.
 create schema if not exists storage;
