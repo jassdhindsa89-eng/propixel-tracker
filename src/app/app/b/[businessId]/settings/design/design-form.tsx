@@ -1,6 +1,8 @@
 "use client";
 import { useActionState, useState, useTransition } from "react";
-import { DEFAULT_ACCENT, DEFAULT_BRAND, LOGO_MAX_CHARS, type InvoiceDesign } from "@/lib/invoice-design";
+import { DEFAULT_ACCENT, DEFAULT_BRAND, LOGO_MAX_CHARS, TEMPLATE_MAX_BYTES, type InvoiceDesign } from "@/lib/invoice-design";
+import { prepareUploadFile } from "@/lib/prepare-image";
+import { CaptureInputs } from "@/components/capture-inputs";
 import { readTemplateAction, saveDesign, type DesignState } from "./actions";
 
 const input = "w-full rounded-lg border border-slate-300 px-3 py-2 focus:border-sky-600 focus:outline-none focus:ring-2 focus:ring-sky-600/20";
@@ -32,7 +34,8 @@ export function DesignForm({ businessId, values }: { businessId: string; values:
     if (!file) return;
     setNote(null);
     try {
-      const url = await shrinkLogo(file);
+      const prepared = await prepareUploadFile(file);
+      const url = await shrinkLogo(prepared);
       if (url.length > LOGO_MAX_CHARS) setNote({ tone: "error", text: "That logo is too detailed to store. Try a simpler or smaller image." });
       else set("logo_data_url", url);
     } catch {
@@ -43,9 +46,14 @@ export function DesignForm({ businessId, values }: { businessId: string; values:
   function readTemplate(file: File | undefined) {
     if (!file) return;
     setNote(null);
-    const fd = new FormData();
-    fd.set("template", file);
     startReading(async () => {
+      const prepared = await prepareUploadFile(file, { maxBytes: TEMPLATE_MAX_BYTES });
+      if (prepared.size > TEMPLATE_MAX_BYTES) {
+        setNote({ tone: "error", text: "That file is over 3 MB. Try a smaller PDF or image." });
+        return;
+      }
+      const fd = new FormData();
+      fd.set("template", prepared);
       const res = await readTemplateAction(businessId, fd);
       if (res.error || !res.values) return setNote({ tone: "error", text: res.error ?? "Could not read the template." });
       const found = Object.keys(res.values).length;
@@ -77,11 +85,15 @@ export function DesignForm({ businessId, values }: { businessId: string; values:
           <h2 className="font-semibold">Start from your own template</h2>
           <p className="text-sm text-slate-600">Upload a blank invoice (PDF or image). AI reads its colours, payment methods and notes and fills in the form below. Nothing is saved until you press Save.</p>
         </div>
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-sky-800 ring-1 ring-sky-300 transition hover:bg-sky-100">
-          {reading ? "Reading your template…" : "Upload template"}
-          <input type="file" accept="application/pdf,image/png,image/jpeg,image/webp" className="sr-only" disabled={reading}
-            onChange={(e) => { readTemplate(e.target.files?.[0]); e.target.value = ""; }} />
-        </label>
+        {reading ? (
+          <p className="text-sm font-semibold text-sky-800" aria-live="polite">Reading your template…</p>
+        ) : (
+          <CaptureInputs
+            fileAccept="application/pdf,image/png,image/jpeg,image/webp,image/heic,image/heif"
+            fileLabel="Upload template"
+            onPick={(files) => readTemplate(files[0])}
+          />
+        )}
       </section>
 
       {note && <p role={note.tone === "error" ? "alert" : "status"} className={`rounded-lg p-3 text-sm ${note.tone === "error" ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-800"}`}>{note.text}</p>}
@@ -94,12 +106,14 @@ export function DesignForm({ businessId, values }: { businessId: string; values:
               {/* eslint-disable-next-line @next/next/no-img-element -- inline data URL */}
               {v.logo_data_url ? <img src={v.logo_data_url} alt="Your logo" className="max-h-full max-w-full object-contain" /> : <span className="text-sm text-slate-500">No logo yet</span>}
             </div>
-            <div className="flex gap-2">
-              <label className="cursor-pointer rounded-lg px-3 py-2 text-sm font-medium text-sky-700 ring-1 ring-slate-300 transition hover:bg-sky-50">
-                {v.logo_data_url ? "Change logo" : "Upload logo"}
-                <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={(e) => { pickLogo(e.target.files?.[0]); e.target.value = ""; }} />
-              </label>
-              {v.logo_data_url && <button type="button" onClick={() => set("logo_data_url", "")} className="rounded-lg px-3 py-2 text-sm text-slate-600 transition hover:bg-red-50 hover:text-red-700">Remove</button>}
+            <div className="flex flex-wrap items-center gap-2">
+              <CaptureInputs
+                disabled={reading}
+                fileAccept="image/png,image/jpeg,image/heic,image/heif"
+                fileLabel={v.logo_data_url ? "Change logo" : "Upload logo"}
+                onPick={(files) => void pickLogo(files[0])}
+              />
+              {v.logo_data_url && <button type="button" onClick={() => set("logo_data_url", "")} className="min-h-11 rounded-lg px-3 text-sm text-slate-600 transition hover:bg-red-50 hover:text-red-700">Remove</button>}
             </div>
             <input type="hidden" name="logo_data_url" value={v.logo_data_url} />
           </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { todayIn } from "./business";
-import { ConfirmedDocument, Extraction, NewDocument, documentWarnings, formDefaults, sniffMime, toCents } from "./documents";
+import { ConfirmedDocument, Extraction, FILE_TOO_LARGE, NewDocument, documentWarnings, formDefaults, sniffMime, toCents, uploadFileError } from "./documents";
 
 const form = (over: Record<string, string> = {}) => ({
   ...formDefaults(null),
@@ -35,6 +35,16 @@ describe("NewDocument", () => {
     expect(NewDocument.safeParse({ ...ok, sizeBytes: 9 * 1024 * 1024 }).success).toBe(true);
     expect(NewDocument.safeParse({ ...ok, mimeType: "image/jpeg", sizeBytes: 6 * 1024 * 1024 }).success).toBe(false);
     expect(NewDocument.safeParse({ ...ok, sizeBytes: 11 * 1024 * 1024 }).success).toBe(false);
+    const tooBig = NewDocument.safeParse({ ...ok, mimeType: "image/jpeg", sizeBytes: 6 * 1024 * 1024 });
+    expect(tooBig.success).toBe(false);
+    if (!tooBig.success) expect(tooBig.error.issues[0]?.message).toBe(FILE_TOO_LARGE);
+  });
+  it("matches the client check for type and size", () => {
+    expect(uploadFileError({ type: "image/jpeg", size: 1000 })).toBeNull();
+    expect(uploadFileError({ type: "application/pdf", size: 9 * 1024 * 1024 })).toBeNull();
+    expect(uploadFileError({ type: "image/heic", size: 1000 })).toMatch(/HEIC/);
+    expect(uploadFileError({ type: "image/jpeg", size: 6 * 1024 * 1024 })).toBe(FILE_TOO_LARGE);
+    expect(uploadFileError({ type: "application/pdf", size: 0 })).toBe(FILE_TOO_LARGE);
   });
   it("strips path characters from file names", () => {
     const r = NewDocument.parse({ ...ok, fileName: "../../etc/passwd" });

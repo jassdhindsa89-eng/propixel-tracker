@@ -4,8 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, menuItem } from "@/components/menu";
 import {
-  CarIcon, ChartIcon, CheckIcon, GearIcon, UsersIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, MenuIcon, PlusIcon, ReceiptIcon,
+  CarIcon, ChartIcon, CheckIcon, GearIcon, UsersIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, PlusIcon, ReceiptIcon,
 } from "@/components/icons";
+import { MobileTopBar } from "./documents/mobile-top-bar";
 
 type Business = { id: string; name: string; kind: string; province: string };
 
@@ -150,12 +151,7 @@ export function Shell({ businesses, current, email, children }: { businesses: Bu
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden print:hidden">
-          <button aria-label="Open menu" onClick={() => setDrawer(true)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100">
-            <MenuIcon />
-          </button>
-          <span className="truncate font-semibold">{current.name}</span>
-        </header>
+        <MobileTopBar businessId={current.id} name={current.name} onOpenMenu={() => setDrawer(true)} />
         <div className="flex-1">{children}</div>
       </div>
     </div>
