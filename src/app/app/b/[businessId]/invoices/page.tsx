@@ -5,6 +5,7 @@ import { AGING, agingBucket, invoiceState } from "@/lib/invoices";
 import { money } from "@/lib/format";
 import { PlusIcon, UploadIcon } from "@/components/icons";
 import { InvoiceList, type InvoiceRow } from "./invoice-list";
+import { syncStripePayments } from "@/lib/stripe-pay";
 
 type Props = PageProps<"/app/b/[businessId]/invoices">;
 
@@ -12,6 +13,8 @@ async function Invoices({ params, searchParams }: Pick<Props, "params" | "search
   const { businessId } = await params;
   const { filter } = await searchParams;
   const { supabase, today } = await loadBusiness(businessId);
+  // Pick up card payments made through Stripe since the last look.
+  await syncStripePayments(supabase, businessId);
   const [{ data: invs }, { data: bal }] = await Promise.all([
     supabase.from("invoices").select("id, invoice_number, issue_date, due_date, status, total_cents, clients(name)").eq("business_id", businessId).order("issue_date", { ascending: false }).limit(2000),
     supabase.from("invoice_balances").select("invoice_id, balance_cents").eq("business_id", businessId),

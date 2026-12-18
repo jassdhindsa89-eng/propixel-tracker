@@ -5,7 +5,8 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { isoDate, moneyField, type ConfirmedDocument } from "@/lib/documents";
 import { ClientInput, InvoiceInput } from "@/lib/invoices";
-import { loadInvoiceDoc, longDate, pdfFileName } from "@/lib/invoice-doc";
+import { loadInvoiceDoc, longDate, payInvoiceOf, pdfFileName } from "@/lib/invoice-doc";
+import { closePayLinks, ensurePayLink, syncStripePayments } from "@/lib/stripe-pay";
 import { invoicePdf } from "@/lib/pdf/invoice-pdf";
 import { escapeHtml, senderFor, sendEmail } from "@/lib/email";
 import { money } from "@/lib/format";
@@ -152,9 +153,15 @@ async function fileSourceDocument(supabase: Awaited<ReturnType<typeof requireUse
     .in("status", ["needs_review", "confirmed"]);
 }
 
-export async function setInvoiceStatus(businessId: string, invoiceId: string, action: "send" | "void" | "delete"): Promise<void> {
+export async function setInvoiceStatus(businessId: string, invoiceId: string, action: "send" | "void" | "delete"): Promise<{ error?: string } | void> {
   if (!Id.safeParse(businessId).success || !Id.safeParse(invoiceId).success || !["send", "void", "delete"].includes(action)) return;
   const { supabase } = await requireUser();
+  // Record any card payment already taken and switch the pay link off
+  // while the invoice can still accept a payment. If a link is still
+  // active afterwards, leave the invoice sent so the next try can finish it.
+  if (action === "void" && !(await closePayLinks(supabase, businessId, invoiceId))) {
+    return { error: "The online payment link is still active, so the invoice was not voided. Please try again." };
+  }
   await supabase.rpc("set_invoice_status", { p_invoice_id: invoiceId, p_action: action });
   refresh(businessId);
   if (action === "delete") redirect(`/app/b/${businessId}/invoices`);
@@ -232,16 +239,22 @@ export async function sendInvoiceEmail(businessId: string, invoiceId: string, _p
   const { count } = await supabase.from("invoice_emails").select("id", { count: "exact", head: true }).eq("business_id", businessId).gte("created_at", since);
   if ((count ?? 0) >= DAILY_EMAILS) return { error: `This business has sent ${DAILY_EMAILS} emails today. Try again tomorrow.` };
 
+  doc.payUrl = await ensurePayLink(supabase, businessId, payInvoiceOf(doc), { sending: true });
   const pdf = await invoicePdf(doc);
   const i = doc.invoice;
+  const brand = doc.business.brand_color || "#0f2f5f";
   const summary = [`Invoice: ${i.number}`, `Amount due: ${money(Math.max(i.balance, 0))}`, `Due: ${longDate(i.due_date)}`];
-  const text = [v.message, "", ...summary, "", "The invoice is attached as a PDF."].join("\n").trim();
+  const text = [v.message, "", ...summary, ...(doc.payUrl ? ["", `Pay online by card: ${doc.payUrl}`] : []), "", "The invoice is attached as a PDF."].join("\n").trim();
   const html =
     `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#0f172a">` +
     (v.message ? `<p>${escapeHtml(v.message).replace(/\n/g, "<br>")}</p>` : "") +
     `<table style="border-collapse:collapse;margin:16px 0">` +
     summary.map((l) => { const [k, ...r] = l.split(": "); return `<tr><td style="padding:2px 16px 2px 0;color:#475569">${escapeHtml(k!)}</td><td style="padding:2px 0;font-weight:bold">${escapeHtml(r.join(": "))}</td></tr>`; }).join("") +
-    `</table><p style="color:#475569">The invoice is attached as a PDF.</p></div>`;
+    `</table>` +
+    (doc.payUrl
+      ? `<p style="margin:20px 0"><a href="${escapeHtml(doc.payUrl)}" style="background:${brand};color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:6px;display:inline-block">Pay ${escapeHtml(money(Math.max(i.balance, 0)))} online</a></p>`
+      : "") +
+    `<p style="color:#475569">The invoice is attached as a PDF.</p></div>`;
 
   const sent = await sendEmail({
     from: sender.from, to: v.to, cc: v.cc, replyTo: doc.business.email.trim(), subject: v.subject, text, html,
@@ -257,4 +270,21 @@ export async function sendInvoiceEmail(businessId: string, invoiceId: string, _p
   refresh(businessId);
   revalidatePath(`/app/b/${businessId}/invoices/${invoiceId}`);
   return { ok: Date.now() };
+}
+
+/** Makes (or finds) the invoice's online payment link. */
+export async function makePayLink(businessId: string, invoiceId: string): Promise<void> {
+  if (!Id.safeParse(businessId).success || !Id.safeParse(invoiceId).success) return;
+  const { supabase } = await requireUser();
+  const doc = await loadInvoiceDoc(supabase, businessId, invoiceId);
+  if (doc) await ensurePayLink(supabase, businessId, payInvoiceOf(doc));
+  revalidatePath(`/app/b/${businessId}/invoices/${invoiceId}`);
+}
+
+/** Asks Stripe for card payments on this invoice's link and records any new ones. */
+export async function checkStripePayments(businessId: string, invoiceId: string): Promise<void> {
+  if (!Id.safeParse(businessId).success || !Id.safeParse(invoiceId).success) return;
+  const { supabase } = await requireUser();
+  if ((await syncStripePayments(supabase, businessId, [invoiceId])) > 0) refresh(businessId);
+  revalidatePath(`/app/b/${businessId}/invoices/${invoiceId}`);
 }

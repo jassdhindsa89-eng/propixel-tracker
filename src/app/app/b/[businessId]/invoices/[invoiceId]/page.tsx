@@ -10,7 +10,8 @@ import { StatusBadge } from "../status-badge";
 import { InvoiceActions, PaymentForm, PrintButton, SendInvoice } from "./invoice-actions";
 import { senderFor } from "@/lib/email";
 import { longDate } from "@/lib/invoice-doc";
-import { deletePayment } from "../actions";
+import { checkStripePayments, deletePayment, makePayLink } from "../actions";
+import { stripeEnabledFor, syncStripePayments } from "@/lib/stripe-pay";
 
 type Params = PageProps<"/app/b/[businessId]/invoices/[invoiceId]">["params"];
 
@@ -18,6 +19,9 @@ async function Invoice({ params }: { params: Params }) {
   const { businessId, invoiceId } = await params;
   if (!z.uuid().safeParse(invoiceId).success) notFound();
   const { supabase, biz, today } = await loadBusiness(businessId, "id, name, province, address, email, phone, gst_number, pst_number, qst_number, invoice_footer");
+  // Pick up card payments made through Stripe since the last look.
+  const stripeOn = stripeEnabledFor(businessId);
+  if (stripeOn) await syncStripePayments(supabase, businessId, [invoiceId]);
   const { data: inv } = await supabase
     .from("invoices")
     .select("*, clients(name, email, address), invoice_lines(id, position, description, quantity, unit_price_cents, pst_applies, amount_cents), invoice_payments(id, paid_on, amount_cents, method, note)")
@@ -35,6 +39,10 @@ async function Invoice({ params }: { params: Params }) {
   const provName = PROVINCES.find(([c]) => c === inv.province)?.[1] ?? inv.province;
   const pstLabel = inv.qst_cents > 0 ? "QST" : "PST";
   const b = biz as Record<string, string>;
+  const { data: payLink } = stripeOn
+    ? await supabase.from("invoice_pay_links").select("url, amount_cents").eq("business_id", businessId).eq("invoice_id", invoiceId).eq("active", true)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle()
+    : { data: null };
   const { data: emails } = await supabase.from("invoice_emails").select("id, sent_to, created_at").eq("invoice_id", invoiceId).eq("business_id", businessId)
     .order("created_at", { ascending: false }).limit(20);
   const sender = senderFor(biz.name, b.email ?? "");
@@ -147,6 +155,24 @@ async function Invoice({ params }: { params: Params }) {
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {stripeOn && inv.status === "sent" && balance > 0 && (
+        <section className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 text-sm print:hidden">
+          <h2 className="font-semibold">Pay online by card</h2>
+          {payLink && payLink.amount_cents === balance ? (
+            <>
+              <p className="text-slate-600">Your client can pay {money(balance)} with this Stripe link. It is in the emailed invoice and the PDF. When they pay, the payment is recorded here automatically.</p>
+              <p className="break-all rounded-lg bg-slate-50 p-2 font-mono text-xs"><a href={payLink.url} target="_blank" rel="noopener noreferrer" className="text-sky-700 hover:underline">{payLink.url}</a></p>
+              <form action={checkStripePayments.bind(null, businessId, invoiceId)}><button className="text-sky-700 hover:underline">Check Stripe for payments now</button></form>
+            </>
+          ) : (
+            <>
+              <p className="text-slate-600">Make a Stripe link so your client can pay {money(balance)} by card. Emailing the invoice makes one for you.</p>
+              <form action={makePayLink.bind(null, businessId, invoiceId)}><button className="rounded-lg bg-sky-700 px-3 py-2 font-semibold text-white transition hover:bg-sky-800">Create pay link</button></form>
+            </>
+          )}
         </section>
       )}
 
