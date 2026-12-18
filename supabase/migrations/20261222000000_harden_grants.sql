@@ -51,6 +51,21 @@ grant execute on function public.tax_rate_on(public.province, date) to authentic
 grant execute on function public.save_invoice(uuid, uuid, uuid, text, date, date, text, jsonb) to authenticated;
 grant execute on function public.set_invoice_status(uuid, text) to authenticated;
 
+-- Sign-in security functions come from a later migration. As with
+-- mileage_trips, re-applying this file must put their grants back. The two
+-- pre-sign-in functions are the only ones anon may execute.
+do $login_security_grants$
+begin
+  if to_regprocedure('public.login_lockout_status(text, text)') is not null then
+    grant execute on function public.login_lockout_status(text, text) to anon;
+    grant execute on function public.record_login_failure(text, text) to anon;
+    grant execute on function public.clear_login_lockout() to authenticated;
+    grant execute on function public.previous_login_location() to authenticated;
+    grant execute on function public.record_login_event(text, text, text, text, text, double precision, double precision, double precision, double precision, text) to authenticated;
+  end if;
+end
+$login_security_grants$;
+
 -- Future objects in public start with no anon or authenticated access.
 -- Migrations that add one grant the privilege they intend.
 --

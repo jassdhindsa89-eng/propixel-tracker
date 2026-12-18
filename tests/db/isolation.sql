@@ -18,7 +18,7 @@ end $$;
 -- New functions are not executable by PUBLIC. The tests call these after
 -- set role authenticated, so that role needs an explicit grant.
 grant execute on function pg_temp.act_as(uuid) to authenticated;
-grant execute on function pg_temp.check(boolean, text) to authenticated;
+grant execute on function pg_temp.check(boolean, text) to authenticated, anon;
 
 -- 1. Every table in public has row level security on ---------------------
 reset role;
@@ -532,12 +532,34 @@ do $$
 declare
   leaked text;
 begin
-  select string_agg(p.proname, ', ' order by p.proname) into leaked
+  -- The one exception: the two pre-sign-in lockout functions. They accept
+  -- only SHA-256 hex hashes and return only {locked, retry_after_seconds}.
+  select string_agg(p.oid::regprocedure::text, ', ' order by p.proname) into leaked
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'EXECUTE');
+  where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'EXECUTE')
+    and p.oid not in (
+      'public.login_lockout_status(text, text)'::regprocedure,
+      'public.record_login_failure(text, text)'::regprocedure
+    );
   if leaked is not null then
     raise exception 'FAIL: anon can execute: %', leaked;
+  end if;
+  if not has_function_privilege('anon', 'public.login_lockout_status(text, text)', 'EXECUTE')
+     or not has_function_privilege('anon', 'public.record_login_failure(text, text)', 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.login_lockout_status(text, text)', 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.record_login_failure(text, text)', 'EXECUTE') then
+    raise exception 'FAIL: the lockout functions should be executable by anon only';
+  end if;
+  if (
+    select count(*) from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.prosecdef
+      and p.proname in ('login_lockout_status', 'record_login_failure', 'clear_login_lockout',
+                        'previous_login_location', 'record_login_event')
+      and 'search_path=""' = any (p.proconfig)
+  ) <> 5 then
+    raise exception 'FAIL: expected 5 security definer sign-in functions with an empty search_path';
   end if;
   if (
     select count(*) from pg_proc p
@@ -547,7 +569,7 @@ begin
   ) <> 6 then
     raise exception 'FAIL: expected 6 security definer functions in public';
   end if;
-  raise notice 'ok   anon cannot execute security definer functions or any other public function';
+  raise notice 'ok   anon can execute only the two lockout functions, no other public function';
 end $$;
 
 do $$
@@ -558,7 +580,8 @@ begin
   create temporary table expected_fn (proname text) on commit drop;
   insert into expected_fn values
     ('is_member'), ('is_owner'), ('create_business'), ('tax_rate_on'),
-    ('save_invoice'), ('set_invoice_status');
+    ('save_invoice'), ('set_invoice_status'),
+    ('clear_login_lockout'), ('previous_login_location'), ('record_login_event');
 
   select string_agg(p.proname, ', ' order by p.proname) into extra
   from pg_proc p
@@ -957,5 +980,138 @@ exception when insufficient_privilege then
   raise notice 'ok   anon cannot read mileage trips';
 end $$;
 reset role;
+
+-- 18. Sign-in security -------------------------------------------------------
+reset role;
+select encode(sha256(convert_to('a@example.com', 'UTF8')), 'hex') as email_a,
+       encode(sha256(convert_to('b@example.com', 'UTF8')), 'hex') as email_b,
+       encode(sha256(convert_to('203.0.113.7', 'UTF8')), 'hex') as ip_1,
+       encode(sha256(convert_to('198.51.100.9', 'UTF8')), 'hex') as ip_2 \gset
+select set_config('test.email_a', :'email_a', false), set_config('test.ip_1', :'ip_1', false);
+
+select set_config('request.jwt.claims', '', false);
+set role anon;
+select pg_temp.check((select bool_and(not (public.record_login_failure(:'email_a', :'ip_1') ->> 'locked')::boolean) from generate_series(1, 4)),
+  'four failed sign-ins do not lock');
+select public.record_login_failure(:'email_a', :'ip_1') as fifth \gset
+select pg_temp.check((:'fifth'::jsonb ->> 'locked')::boolean and (:'fifth'::jsonb ->> 'retry_after_seconds')::int between 890 and 900,
+  'the fifth failed sign-in locks for 15 minutes');
+select pg_temp.check((public.login_lockout_status(:'email_a', :'ip_1') ->> 'locked')::boolean, 'lockout status reports the lock');
+select pg_temp.check(not (public.login_lockout_status(:'email_a', :'ip_2') ->> 'locked')::boolean, 'the lock applies only to that email and IP');
+select pg_temp.check((select array_agg(k order by k) from jsonb_object_keys(public.login_lockout_status(:'email_a', :'ip_1')) k) = array['locked', 'retry_after_seconds'],
+  'lockout functions return only locked and retry_after_seconds');
+select public.record_login_failure(:'email_a', :'ip_2');
+do $$ begin
+  perform public.record_login_failure('a@example.com', current_setting('test.ip_1'));
+  raise exception 'FAIL: accepted a plain email';
+exception when invalid_parameter_value then
+  raise notice 'ok   lockout functions accept only SHA-256 hex';
+end $$;
+do $$ begin
+  perform public.login_lockout_status(upper(current_setting('test.email_a')), current_setting('test.ip_1'));
+  raise exception 'FAIL: accepted a non-canonical hash';
+exception when invalid_parameter_value then
+  raise notice 'ok   lockout status rejects malformed hashes';
+end $$;
+do $$ begin
+  perform 1 from public.auth_login_attempts;
+  raise exception 'FAIL: anon read auth_login_attempts';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot read auth_login_attempts';
+end $$;
+do $$ begin
+  perform 1 from public.auth_login_events;
+  raise exception 'FAIL: anon read auth_login_events';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot read auth_login_events';
+end $$;
+do $$ begin
+  perform public.clear_login_lockout();
+  raise exception 'FAIL: anon cleared a lockout';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot clear a lockout';
+end $$;
+do $$ begin
+  perform public.record_login_event(null, 'allowed', 'CA', null, null, null, null, null, null, null);
+  raise exception 'FAIL: anon recorded a login event';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot record login events';
+end $$;
+do $$ begin
+  perform * from public.previous_login_location();
+  raise exception 'FAIL: anon read a previous login';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot read previous logins';
+end $$;
+reset role;
+select pg_temp.check((select failed_count = 5 from public.auth_login_attempts where email_hash = :'email_a' and ip_hash = :'ip_1'),
+  'the failure counter is capped at the threshold');
+
+-- An expired lock starts the count over.
+update public.auth_login_attempts set locked_until = now() - interval '1 second', first_failed_at = now() - interval '16 minutes'
+  where email_hash = :'email_a' and ip_hash = :'ip_1';
+set role anon;
+select pg_temp.check(not (public.login_lockout_status(:'email_a', :'ip_1') ->> 'locked')::boolean, 'the lock expires');
+select pg_temp.check(not (public.record_login_failure(:'email_a', :'ip_1') ->> 'locked')::boolean, 'a failure after the lock expires is not locked');
+reset role;
+select pg_temp.check((select failed_count = 1 and locked_until is null from public.auth_login_attempts where email_hash = :'email_a' and ip_hash = :'ip_1'),
+  'the count restarts after the lock expires');
+
+-- Failures older than the window start the count over.
+update public.auth_login_attempts set failed_count = 4, first_failed_at = now() - interval '16 minutes'
+  where email_hash = :'email_a' and ip_hash = :'ip_1';
+set role anon;
+select pg_temp.check(not (public.record_login_failure(:'email_a', :'ip_1') ->> 'locked')::boolean, 'failures outside the 15-minute window do not lock');
+reset role;
+select pg_temp.check((select failed_count = 1 from public.auth_login_attempts where email_hash = :'email_a' and ip_hash = :'ip_1'),
+  'the count restarts after the window');
+
+-- Clearing after sign-in removes only the caller's own email.
+insert into public.auth_login_attempts (email_hash, ip_hash, failed_count) values (:'email_b', :'ip_1', 3);
+select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000b', 'email', 'B@Example.com ')::text, false);
+set role authenticated;
+select public.clear_login_lockout();
+do $$ begin
+  perform 1 from public.auth_login_attempts;
+  raise exception 'FAIL: authenticated read auth_login_attempts';
+exception when insufficient_privilege then
+  raise notice 'ok   authenticated cannot read auth_login_attempts';
+end $$;
+reset role;
+select pg_temp.check((select count(*) from public.auth_login_attempts where email_hash = :'email_b') = 0
+  and (select count(*) from public.auth_login_attempts where email_hash = :'email_a') = 2,
+  'clear_login_lockout clears only the signed-in user''s email');
+select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000a', 'email', 'a@example.com')::text, false);
+set role authenticated;
+select public.clear_login_lockout();
+reset role;
+select pg_temp.check((select count(*) from public.auth_login_attempts where email_hash = :'email_a') = 0,
+  'a successful sign-in clears that email''s lockout on every IP');
+
+-- Login events are stamped with the caller and read back only by them.
+select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000a', 'email', 'a@example.com')::text, false);
+set role authenticated;
+select public.record_login_event(:'ip_1', 'allowed', 'CA', 'BC', 'Vancouver', 49.28, -123.12, null, null, repeat('x', 2000));
+select public.record_login_event(:'ip_2', 'blocked_impossible_travel', 'GB', 'ENG', 'London', 51.5, -0.12, 7580, 7580, 'ua');
+select pg_temp.check((select country = 'CA' and city = 'Vancouver' from public.previous_login_location()),
+  'the previous successful sign-in ignores blocked attempts');
+do $$ begin
+  perform public.record_login_event(null, 'blocked_lockout', 'CA', null, null, null, null, null, null, null);
+  raise exception 'FAIL: recorded a blocked_lockout event from the app';
+exception when invalid_parameter_value then
+  raise notice 'ok   record_login_event accepts only post-sign-in outcomes';
+end $$;
+do $$ begin
+  perform 1 from public.auth_login_events;
+  raise exception 'FAIL: authenticated read auth_login_events';
+exception when insufficient_privilege then
+  raise notice 'ok   authenticated cannot read auth_login_events directly';
+end $$;
+select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000b', 'email', 'b@example.com')::text, false);
+select pg_temp.check((select count(*) from public.previous_login_location()) = 0, 'B cannot read A''s sign-in history');
+reset role;
+select pg_temp.check((select count(*) = 2 and bool_and(user_id = '00000000-0000-0000-0000-00000000000a' and email_hash = :'email_a')
+  and max(char_length(user_agent)) = 512 from public.auth_login_events),
+  'login events take the user and email from the JWT and cap the user agent');
 
 \echo 'ALL DATABASE TESTS PASSED'
