@@ -1,11 +1,14 @@
 "use client";
+import Link from "next/link";
+import { Mark } from "@/components/brand";
 import { MenuIcon } from "@/components/icons";
+import { PRODUCT_NAME } from "@/lib/brand";
 import { CaptureInputs } from "@/components/capture-inputs";
 import { uploadStatusLabel } from "@/lib/upload-flow";
 import { useDocumentUpload } from "./use-document-upload";
 
-/** Mobile chrome: menu, business name, and a one-tap camera for this business. */
-export function MobileTopBar({ businessId, name, onOpenMenu }: { businessId: string; name: string; onOpenMenu: () => void }) {
+/** Mobile chrome: menu, LedgerRoll mark, and a one-tap camera for this business. */
+export function MobileTopBar({ businessId, onOpenMenu }: { businessId: string; onOpenMenu: () => void }) {
   const upload = useDocumentUpload(businessId, "document");
   const show = upload.busy || upload.error;
   return (
@@ -14,7 +17,10 @@ export function MobileTopBar({ businessId, name, onOpenMenu }: { businessId: str
         <button type="button" aria-label="Open menu" onClick={onOpenMenu} className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-100">
           <MenuIcon />
         </button>
-        <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
+        <Link href={`/app/b/${businessId}`} className="flex min-w-0 flex-1 items-center gap-2 font-semibold tracking-tight">
+          <Mark className="size-7 shrink-0" />
+          <span className="truncate">{PRODUCT_NAME}</span>
+        </Link>
         <CaptureInputs
           variant="camera"
           busy={upload.busy}

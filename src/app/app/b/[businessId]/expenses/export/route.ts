@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
+import { PRODUCT_NAME } from "@/lib/brand";
 import { EXPENSE_COLUMNS, itcCents, safeCell, summarize, type Expense } from "@/lib/expenses";
 import { buildXlsx, type Cell } from "@/lib/xlsx";
 
@@ -72,7 +73,7 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/app/b/[businessI
         [`${biz.name}: expenses for ${year}`],
         ["Summary totals include CAD rows only. Convert foreign-currency rows to CAD in the app first."],
         ["ITC claimable = GST + HST, with Meals & entertainment limited to 50%. An estimate for your accountant, not a filing."],
-        [`Exported ${new Date().toISOString().slice(0, 10)} from Pro Pixel Tracker.`],
+        [`Exported ${new Date().toISOString().slice(0, 10)} from ${PRODUCT_NAME}.`],
       ],
     },
   ]);

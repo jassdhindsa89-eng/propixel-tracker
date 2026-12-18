@@ -580,7 +580,9 @@ begin
      or has_function_privilege('anon', 'public.documents_to_expense()', 'EXECUTE')
      or has_function_privilege('authenticated', 'public.businesses_guard()', 'EXECUTE')
      or has_function_privilege('authenticated', 'public.documents_guard()', 'EXECUTE')
-     or has_function_privilege('authenticated', 'public.expenses_guard()', 'EXECUTE') then
+     or has_function_privilege('authenticated', 'public.expenses_guard()', 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.mileage_trips_guard()', 'EXECUTE')
+     or has_function_privilege('anon', 'public.mileage_trips_guard()', 'EXECUTE') then
     raise exception 'FAIL: a trigger function is executable by anon or authenticated';
   end if;
   raise notice 'ok   authenticated can execute only the functions the schema grants';
@@ -605,7 +607,8 @@ begin
     ('invoice_payments', 'SELECT'), ('invoice_payments', 'INSERT'), ('invoice_payments', 'DELETE'),
     ('invoice_emails', 'SELECT'), ('invoice_emails', 'INSERT'),
     ('invoice_pay_links', 'SELECT'), ('invoice_pay_links', 'INSERT'),
-    ('invoice_balances', 'SELECT');
+    ('invoice_balances', 'SELECT'),
+    ('mileage_trips', 'SELECT'), ('mileage_trips', 'INSERT'), ('mileage_trips', 'UPDATE'), ('mileage_trips', 'DELETE');
 
   select string_agg(format('%s %s', relname, priv), ', ' order by relname, priv) into extra
   from (
@@ -855,6 +858,104 @@ select pg_temp.check(
   (select not active from public.invoice_pay_links where link_id = 'plink_a1'),
   'authenticated can still switch a pay link off'
 );
+reset role;
+
+-- 17. Mileage logbook --------------------------------------------------------
+reset role;
+insert into auth.users (id) values
+  ('00000000-0000-0000-0000-00000000000a'),
+  ('00000000-0000-0000-0000-00000000000b'),
+  ('00000000-0000-0000-0000-00000000000c')
+on conflict do nothing;
+
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+insert into public.mileage_trips (
+  business_id, trip_date, start_location, end_location, purpose, distance_km, is_round_trip, province_code, user_id
+) values (
+  :'biz_a', '2026-06-02', 'Shop', 'Client site', 'On-site support', 120, true, 'BC',
+  '00000000-0000-0000-0000-00000000000b'
+) returning id as trip_a \gset
+select pg_temp.check(
+  (select user_id = '00000000-0000-0000-0000-00000000000a' and distance_km = 120 and is_round_trip from public.mileage_trips where id = :'trip_a'),
+  'a trip is stamped with the signed-in user, not the user id sent in'
+);
+
+update public.mileage_trips set business_id = :'biz_b', purpose = 'Bank / accountant', distance_km = 80 where id = :'trip_a';
+select pg_temp.check(
+  (select business_id = :'biz_a' and purpose = 'Bank / accountant' and distance_km = 80 from public.mileage_trips where id = :'trip_a'),
+  'a trip can be edited but cannot move to another business'
+);
+
+insert into public.clients (business_id, name) values (:'biz_a', 'Mileage Client') returning id as mile_client \gset
+update public.mileage_trips set client_id = :'mile_client' where id = :'trip_a';
+select pg_temp.check((select client_id = :'mile_client' from public.mileage_trips where id = :'trip_a'), 'a trip can link a client of the same business');
+delete from public.clients where id = :'mile_client';
+select pg_temp.check((select client_id is null from public.mileage_trips where id = :'trip_a'), 'deleting a client clears the trip link');
+
+do $$ begin
+  insert into public.mileage_trips (business_id, trip_date, start_location, end_location, purpose, distance_km)
+    values (current_setting('test.biz_a')::uuid, '2026-01-01', 'A', 'B', '   ', 10);
+  raise exception 'FAIL: saved a trip with no purpose';
+exception when check_violation then
+  raise notice 'ok   a trip needs a business purpose';
+end $$;
+do $$ begin
+  insert into public.mileage_trips (business_id, trip_date, start_location, end_location, purpose, distance_km)
+    values (current_setting('test.biz_a')::uuid, '2026-01-01', 'A', 'B', 'Visit', 0);
+  raise exception 'FAIL: saved a zero-kilometre trip';
+exception when check_violation then
+  raise notice 'ok   distance has to be more than 0';
+end $$;
+do $$ begin
+  insert into public.mileage_trips (business_id, trip_date, start_location, end_location, purpose, distance_km, odometer_start, odometer_end)
+    values (current_setting('test.biz_a')::uuid, '2026-01-01', 'A', 'B', 'Visit', 10, 100, 100);
+  raise exception 'FAIL: saved an odometer that did not move';
+exception when check_violation then
+  raise notice 'ok   odometer end has to be higher than the start';
+end $$;
+
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+insert into public.clients (business_id, name) values (:'biz_b', 'Other Client') returning id as mile_client_b \gset
+select set_config('test.mile_client_b', :'mile_client_b', false);
+select pg_temp.check((select count(*) from public.mileage_trips) = 0, 'B cannot see A''s trips');
+update public.mileage_trips set purpose = 'hijacked' where id = :'trip_a';
+delete from public.mileage_trips where id = :'trip_a';
+do $$ begin
+  insert into public.mileage_trips (business_id, trip_date, start_location, end_location, purpose, distance_km)
+    values (current_setting('test.biz_a')::uuid, '2026-01-01', 'A', 'B', 'Evil', 5);
+  raise exception 'FAIL: B added a trip to A';
+exception when insufficient_privilege then
+  raise notice 'ok   B cannot add trips to A''s business';
+end $$;
+reset role;
+select pg_temp.check(
+  (select purpose = 'Bank / accountant' and distance_km = 80 from public.mileage_trips where id = :'trip_a'),
+  'B cannot edit or delete A''s trips'
+);
+
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+do $$ begin
+  insert into public.mileage_trips (business_id, trip_date, start_location, end_location, purpose, distance_km, client_id)
+    values (current_setting('test.biz_a')::uuid, '2026-02-01', 'A', 'B', 'Visit', 5, current_setting('test.mile_client_b')::uuid);
+  raise exception 'FAIL: linked a client from another business';
+exception when foreign_key_violation then
+  raise notice 'ok   a trip cannot use another business''s client';
+end $$;
+
+-- A member of A's business can read and add trips.
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000c');
+select pg_temp.check((select count(*) from public.mileage_trips where id = :'trip_a') = 1, 'a member can read the business mileage log');
+insert into public.mileage_trips (business_id, trip_date, start_location, end_location, purpose, distance_km, province_code)
+  values (:'biz_a', '2026-07-01', 'Yard', 'Supplier', 'Supplies / errand', 12.5, 'YT');
+select pg_temp.check((select count(*) from public.mileage_trips) = 2, 'a member can add a trip');
+
+set role anon;
+do $$ begin
+  perform 1 from public.mileage_trips;
+  raise exception 'FAIL: anon read mileage_trips';
+exception when insufficient_privilege then
+  raise notice 'ok   anon cannot read mileage trips';
+end $$;
 reset role;
 
 \echo 'ALL DATABASE TESTS PASSED'

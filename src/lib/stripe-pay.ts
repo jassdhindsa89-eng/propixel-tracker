@@ -1,6 +1,7 @@
 import "server-only";
 import Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { PRODUCT_NAME, PRODUCT_URL } from "./brand";
 import { todayIn } from "./business";
 
 /**
@@ -17,7 +18,7 @@ export function stripeEnabledFor(businessId: string): boolean {
 
 let client: Stripe | null = null;
 function stripe(): Stripe {
-  client ??= new Stripe(process.env.STRIPE_SECRET_KEY!, { maxNetworkRetries: 1, timeout: 20_000, appInfo: { name: "Pro Pixel Tracker" } });
+  client ??= new Stripe(process.env.STRIPE_SECRET_KEY!, { maxNetworkRetries: 1, timeout: 20_000, appInfo: { name: PRODUCT_NAME, url: PRODUCT_URL } });
   return client;
 }
 

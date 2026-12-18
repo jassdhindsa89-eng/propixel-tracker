@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { BuiltBy, Wordmark } from "@/components/brand";
 import { Menu, menuItem } from "@/components/menu";
 import {
   CarIcon, ChartIcon, CheckIcon, GearIcon, UsersIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, PlusIcon, ReceiptIcon,
@@ -77,13 +78,11 @@ function Nav({ base, onNavigate }: { base: string; onNavigate?: () => void }) {
     { href: base, label: "Overview", icon: HomeIcon, active: path === base },
     { href: `${base}/documents`, label: "Documents", icon: DocIcon, active: path.startsWith(`${base}/documents`) },
     { href: `${base}/expenses`, label: "Expenses", icon: ReceiptIcon, active: path.startsWith(`${base}/expenses`) },
+    { href: `${base}/mileage`, label: "Mileage", icon: CarIcon, active: path.startsWith(`${base}/mileage`) },
     { href: `${base}/invoices`, label: "Invoices", icon: InvoiceIcon, active: path.startsWith(`${base}/invoices`) },
     { href: `${base}/clients`, label: "Clients", icon: UsersIcon, active: path.startsWith(`${base}/clients`) },
     { href: `${base}/reports`, label: "Reports", icon: ChartIcon, active: path.startsWith(`${base}/reports`) },
     { href: `${base}/settings`, label: "Business details", icon: GearIcon, active: path.startsWith(`${base}/settings`) },
-  ];
-  const soon = [
-    { label: "Mileage", icon: CarIcon },
   ];
   return (
     <nav className="space-y-1" aria-label="Sections">
@@ -100,30 +99,32 @@ function Nav({ base, onNavigate }: { base: string; onNavigate?: () => void }) {
           <Icon className={active ? "text-sky-700" : "text-slate-400"} /> {label}
         </Link>
       ))}
-      {soon.map(({ label, icon: Icon }) => (
-        <span key={label} className="flex cursor-default items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-400" title="Coming soon">
-          <Icon /> {label}
-          <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-500">Soon</span>
-        </span>
-      ))}
     </nav>
   );
 }
 
 function Sidebar({ businesses, current, email, onNavigate }: { businesses: Business[]; current: Business; email: string; onNavigate?: () => void }) {
   return (
-    <div className="flex h-full flex-col gap-6 p-3">
-      <BusinessSwitcher businesses={businesses} current={current} />
-      <div className="flex-1">
+    <div className="flex h-full flex-col p-3">
+      <div className="px-2 pt-1">
+        <Wordmark href="/app" />
+      </div>
+      <div className="mt-4">
+        <BusinessSwitcher businesses={businesses} current={current} />
+      </div>
+      <div className="mt-6 flex-1">
         <Nav base={`/app/b/${current.id}`} onNavigate={onNavigate} />
       </div>
       <UserMenu email={email} />
+      <BuiltBy className="px-2 pt-3" />
     </div>
   );
 }
 
 export function Shell({ businesses, current, email, children }: { businesses: Business[]; current: Business; email: string; children: React.ReactNode }) {
   const [drawer, setDrawer] = useState(false);
+  const path = usePathname();
+  const onSettings = path.includes("/settings");
   // Remember the last business so /app opens it next time. Not sensitive:
   // the server re-checks membership before using it.
   useEffect(() => {
@@ -151,8 +152,13 @@ export function Shell({ businesses, current, email, children }: { businesses: Bu
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <MobileTopBar businessId={current.id} name={current.name} onOpenMenu={() => setDrawer(true)} />
+        <MobileTopBar businessId={current.id} onOpenMenu={() => setDrawer(true)} />
         <div className="flex-1">{children}</div>
+        {!onSettings && (
+          <footer className="border-t border-slate-200 px-4 py-3 lg:hidden print:hidden">
+            <BuiltBy />
+          </footer>
+        )}
       </div>
     </div>
   );
@@ -162,7 +168,8 @@ export function ShellSkeleton() {
   return (
     <div className="flex min-h-dvh">
       <aside className="hidden w-64 shrink-0 border-r border-slate-200 bg-white p-3 lg:block">
-        <div className="h-12 animate-pulse rounded-xl bg-slate-100" />
+        <div className="mx-2 h-8 w-36 animate-pulse rounded-lg bg-slate-100" />
+        <div className="mt-4 h-12 animate-pulse rounded-xl bg-slate-100" />
         <div className="mt-6 space-y-2">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-9 animate-pulse rounded-lg bg-slate-100" />)}</div>
       </aside>
       <div className="flex-1 p-6"><div className="h-8 w-48 animate-pulse rounded bg-slate-200" /></div>

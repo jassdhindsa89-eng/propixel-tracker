@@ -33,6 +33,8 @@ describe("invoicePdf", () => {
   it("renders a PDF", async () => {
     const pdf = await invoicePdf(SAMPLE);
     expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+    expect(pdf.includes(Buffer.from("LedgerRoll"))).toBe(true);
+    expect(pdf.includes(Buffer.from("Pro Pixel Tracker"))).toBe(false);
     if (process.env.WRITE_SAMPLE_PDF) writeFileSync(process.env.WRITE_SAMPLE_PDF, pdf);
   });
 });
