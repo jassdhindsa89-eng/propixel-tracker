@@ -2,12 +2,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BuiltBy, Mark, Wordmark } from "@/components/brand";
-import { PRODUCT_NAME } from "@/lib/brand";
+import { BuiltBy, Wordmark } from "@/components/brand";
 import { Menu, menuItem } from "@/components/menu";
 import {
-  CarIcon, ChartIcon, CheckIcon, GearIcon, UsersIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, MenuIcon, PlusIcon, ReceiptIcon,
+  CarIcon, ChartIcon, CheckIcon, GearIcon, UsersIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, PlusIcon, ReceiptIcon,
 } from "@/components/icons";
+import { MobileTopBar } from "./documents/mobile-top-bar";
 
 type Business = { id: string; name: string; kind: string; province: string };
 
@@ -152,15 +152,7 @@ export function Shell({ businesses, current, email, children }: { businesses: Bu
       )}
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-slate-200 bg-white/90 px-4 py-3 backdrop-blur lg:hidden print:hidden">
-          <button aria-label="Open menu" onClick={() => setDrawer(true)} className="rounded-lg p-2 text-slate-600 hover:bg-slate-100">
-            <MenuIcon />
-          </button>
-          <Link href={`/app/b/${current.id}`} className="flex min-w-0 items-center gap-2 font-semibold tracking-tight">
-            <Mark className="size-7" />
-            <span className="truncate">{PRODUCT_NAME}</span>
-          </Link>
-        </header>
+        <MobileTopBar businessId={current.id} onOpenMenu={() => setDrawer(true)} />
         <div className="flex-1">{children}</div>
         {!onSettings && (
           <footer className="border-t border-slate-200 px-4 py-3 lg:hidden print:hidden">

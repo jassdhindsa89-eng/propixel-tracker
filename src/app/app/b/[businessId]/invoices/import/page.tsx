@@ -11,7 +11,7 @@ async function ImportInvoice({ params }: { params: PageProps<"/app/b/[businessId
       <header className="space-y-1">
         <Link href={`/app/b/${businessId}/invoices`} className="text-sm text-sky-700 hover:underline">← Invoices</Link>
         <h1 className="text-2xl font-semibold">Import an invoice</h1>
-        <p className="text-slate-600">For invoices you already made elsewhere, such as in Word or your old tracker. Do one PDF at a time.</p>
+        <p className="text-slate-600">For invoices you already made elsewhere, such as in Word or your old tracker. Take a photo or choose one PDF at a time.</p>
       </header>
       <UploadForm businessId={businessId} mode="invoice" />
       <p className="text-sm text-slate-500">

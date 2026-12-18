@@ -4,10 +4,9 @@ import { z } from "zod";
 import { requireUser } from "@/lib/auth";
 import { readTemplate } from "@/lib/ai/read-template";
 import { DAILY_AI_READS, sniffMime } from "@/lib/documents";
-import { InvoiceDesign, designFromReading } from "@/lib/invoice-design";
+import { InvoiceDesign, TEMPLATE_MAX_BYTES, designFromReading } from "@/lib/invoice-design";
 
 export type DesignState = { error?: string; ok?: number };
-const MAX_TEMPLATE_BYTES = 3 * 1024 * 1024;
 
 export async function saveDesign(businessId: string, _prev: DesignState, form: FormData): Promise<DesignState> {
   if (!z.uuid().safeParse(businessId).success) return { error: "Not found." };
@@ -30,7 +29,7 @@ export async function readTemplateAction(businessId: string, form: FormData): Pr
   const { supabase, userId } = await requireUser();
   const file = form.get("template");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose your template file." };
-  if (file.size > MAX_TEMPLATE_BYTES) return { error: "That file is over 3 MB. Try a smaller PDF or image." };
+  if (file.size > TEMPLATE_MAX_BYTES) return { error: "That file is over 3 MB. Try a smaller PDF or image." };
   const bytes = new Uint8Array(await file.arrayBuffer());
   const mime = sniffMime(bytes);
   if (!mime) return { error: "Upload a PDF, PNG, JPEG or WebP file." };

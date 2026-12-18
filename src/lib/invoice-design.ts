@@ -5,6 +5,9 @@ export const DEFAULT_BRAND = "#0f2f5f";
 export const DEFAULT_ACCENT = "#0284c7";
 export const LOGO_MAX_CHARS = 400_000;
 
+/** Blank invoice templates sent to the reader. */
+export const TEMPLATE_MAX_BYTES = 3 * 1024 * 1024;
+
 const hex = z
   .string()
   .trim()

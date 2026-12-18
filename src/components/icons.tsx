@@ -23,6 +23,7 @@ export const MenuIcon = base(<path d="M4 6h16M4 12h16M4 18h16" />);
 export const CloseIcon = base(<path d="M6 6l12 12M18 6 6 18" />);
 export const LogoutIcon = base(<><path d="M15 4h4v16h-4" /><path d="M10 8l-4 4 4 4M6 12h10" /></>);
 export const UploadIcon = base(<><path d="M12 16V4M7 9l5-5 5 5" /><path d="M4 16v4h16v-4" /></>);
+export const CameraIcon = base(<><path d="M4 8h3.2L8.5 5.5h7L17 8H20v11H4z" /><circle cx="12" cy="13.2" r="3.2" /></>);
 export const SearchIcon = base(<><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></>);
 export const SparkIcon = base(<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M18 6l-2.5 2.5M8.5 15.5 6 18" />);
 export const AlertIcon = base(<><path d="M12 3 2 20h20z" /><path d="M12 10v4M12 17h.01" /></>);

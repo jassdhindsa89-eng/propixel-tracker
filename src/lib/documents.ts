@@ -10,6 +10,21 @@ export const DOCUMENT_TYPES = {
 export type DocumentMime = keyof typeof DOCUMENT_TYPES;
 export const DOCUMENT_MIMES = Object.keys(DOCUMENT_TYPES) as [DocumentMime, ...DocumentMime[]];
 
+/** Shown on the file picker. HEIC is converted to JPEG in the browser before upload. */
+export const DOCUMENT_FILE_ACCEPT = [...DOCUMENT_MIMES, "image/heic", "image/heif"].join(",");
+
+export const FILE_TOO_LARGE = "That file is too large. PDFs can be up to 10 MB and photos up to 5 MB.";
+export const FILE_TYPE_ERROR =
+  'Upload a PDF or a photo (JPEG, PNG or WebP). iPhone HEIC photos: set the camera to "Most Compatible" or share as JPEG.';
+
+/** Client-side check mirroring NewDocument, before a file is sent. */
+export function uploadFileError(file: { type: string; size: number }): string | null {
+  if (!(file.type in DOCUMENT_TYPES)) return FILE_TYPE_ERROR;
+  const max = DOCUMENT_TYPES[file.type as DocumentMime].maxBytes;
+  if (!Number.isFinite(file.size) || file.size <= 0 || file.size > max) return FILE_TOO_LARGE;
+  return null;
+}
+
 /** AI reads allowed per business per day, to keep costs predictable. */
 export const DAILY_AI_READS = 100;
 
@@ -150,7 +165,7 @@ export const NewDocument = z.object({
   mimeType: z.enum(DOCUMENT_MIMES),
   sizeBytes: z.number().int().positive(),
 }).refine((d) => d.sizeBytes <= DOCUMENT_TYPES[d.mimeType].maxBytes, {
-  message: "That file is too large. PDFs can be up to 10 MB and photos up to 5 MB.",
+  message: FILE_TOO_LARGE,
   path: ["sizeBytes"],
 });
 
