@@ -1,6 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { NewPasswordSchema, passwordUpdateError, RESET_LINK_INVALID_MESSAGE } from "@/lib/password-reset";
+import { clearLockout } from "@/lib/login-security";
 import { resetSession } from "./session";
 
 export type ResetState = { error?: string; expired?: boolean };
@@ -19,6 +20,9 @@ export async function updatePassword(_prev: ResetState, form: FormData): Promise
   const { error } = await supabase.auth.updateUser({ password: parsed.data.password });
   if (error) return passwordUpdateError(error);
 
+  // A new password ends any sign-in lockout on this email. This needs the
+  // recovery session, so it runs before sign-out. Fails open (logs only).
+  await clearLockout(supabase);
   await supabase.auth.signOut();
   redirect("/login?reset=1");
 }

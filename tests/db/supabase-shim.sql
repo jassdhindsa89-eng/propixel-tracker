@@ -19,6 +19,15 @@ as $$
 $$;
 grant execute on function auth.uid() to anon, authenticated;
 
+create or replace function auth.jwt()
+returns jsonb
+language sql
+stable
+as $$
+  select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb;
+$$;
+grant execute on function auth.jwt() to anon, authenticated;
+
 -- Just enough of auth.users for foreign keys. Supabase provides the real table.
 create table if not exists auth.users (
   id uuid primary key
