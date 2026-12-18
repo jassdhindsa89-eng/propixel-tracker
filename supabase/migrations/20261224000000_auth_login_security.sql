@@ -174,7 +174,9 @@ begin
 end;
 $$;
 
--- The caller's most recent successful sign-in, for the travel check.
+-- The caller's most recent successful sign-in that has a location, for the
+-- travel check. Sign-ins without geo headers (local development) are logged
+-- with no country and must not erase the last known location.
 create or replace function public.previous_login_location()
 returns table (
   country text,
@@ -193,6 +195,7 @@ as $$
   from public.auth_login_events e
   where e.user_id = auth.uid()
     and e.outcome in ('allowed', 'new_country')
+    and e.country is not null
   order by e.created_at desc
   limit 1;
 $$;
