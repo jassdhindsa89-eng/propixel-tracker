@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { Mark } from "@/components/brand";
+import Image from "next/image";
 import { MenuIcon } from "@/components/icons";
 import { PRODUCT_NAME } from "@/lib/brand";
 import { CaptureInputs } from "@/components/capture-inputs";
@@ -17,9 +17,8 @@ export function MobileTopBar({ businessId, onOpenMenu }: { businessId: string; o
         <button type="button" aria-label="Open menu" onClick={onOpenMenu} className="grid size-11 shrink-0 place-items-center rounded-lg text-slate-600 hover:bg-slate-100">
           <MenuIcon />
         </button>
-        <Link href={`/app/b/${businessId}`} className="flex min-w-0 flex-1 items-center gap-2 font-semibold tracking-tight">
-          <Mark className="size-7 shrink-0" />
-          <span className="truncate">{PRODUCT_NAME}</span>
+        <Link href={`/app/b/${businessId}`} aria-label={`${PRODUCT_NAME} overview`} className="flex min-w-0 flex-1 items-center">
+          <Image src="/brand/ledgerroll-horizontal-light.svg" alt="" width={108} height={28} className="h-7 w-auto max-w-full" unoptimized />
         </Link>
         <CaptureInputs
           variant="camera"

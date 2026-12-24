@@ -1,23 +1,21 @@
+import Image from "next/image";
 import Link from "next/link";
 import { BUILDER_NAME, BUILDER_URL, PRODUCT_NAME } from "@/lib/brand";
 
-/** Rounded ledger mark in the app's sky colour. */
-export function Mark({ className = "size-8" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
-      <rect width="32" height="32" rx="8" className="fill-sky-700" />
-      <path d="M8.5 11.5h15M8.5 16h15M8.5 20.5h9" stroke="white" strokeWidth="2.2" strokeLinecap="round" />
-    </svg>
-  );
-}
+/** Horizontal logo (emblem + name), drawn for light backgrounds. */
+const LOGO_RATIO = 908 / 236;
 
 export function Wordmark({ href, size = "md", heading = false }: { href?: string; size?: "md" | "lg"; heading?: boolean }) {
-  const cls = `inline-flex items-center gap-2.5 font-semibold tracking-tight text-slate-900 ${size === "lg" ? "text-2xl" : "text-base"}`;
+  const h = size === "lg" ? 40 : 32;
+  const cls = "inline-flex items-center";
   const inner = (
-    <>
-      <Mark className={size === "lg" ? "size-9" : "size-8"} />
-      <span>{PRODUCT_NAME}</span>
-    </>
+    <Image
+      src="/brand/ledgerroll-horizontal-light.svg"
+      alt={PRODUCT_NAME}
+      width={Math.round(h * LOGO_RATIO)}
+      height={h}
+      unoptimized
+    />
   );
   if (heading) return <h1 className={cls}>{inner}</h1>;
   if (href) return <Link href={href} className={`${cls} rounded-lg outline-offset-4`}>{inner}</Link>;
