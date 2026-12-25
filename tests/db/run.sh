@@ -22,6 +22,10 @@ fi
 PSQL=("$PG_BIN/psql" -h "$WORK" -p "$PORT" -U postgres -d postgres -v ON_ERROR_STOP=1 -q -t)
 "${PSQL[@]}" -f "$ROOT/tests/db/supabase-shim.sql"
 for f in "$ROOT"/supabase/migrations/*.sql; do
+  # Rows that must already be there when a migration runs, as in production.
+  before="$ROOT/tests/db/before/$(basename "$f")"
+  if [ -f "$before" ]; then "${PSQL[@]}" -f "$before"; fi
   "${PSQL[@]}" -f "$f"
 done
 "${PSQL[@]}" -f "$ROOT/tests/db/isolation.sql"
+"${PSQL[@]}" -f "$ROOT/tests/db/admin.sql"
