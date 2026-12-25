@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useActionState, useState } from "react";
+import { RESET_CODE_STEP_PATH } from "@/lib/password-reset";
 import { updatePassword, type ResetState } from "./actions";
 
 export function ResetForm() {
@@ -42,6 +43,14 @@ export function ResetForm() {
       {state.error && (
         <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
           {state.error}
+          {state.needsCode && (
+            <>
+              {" "}
+              <Link href={RESET_CODE_STEP_PATH} className="font-semibold underline">
+                Enter your code
+              </Link>
+            </>
+          )}
           {state.expired && (
             <>
               {" "}

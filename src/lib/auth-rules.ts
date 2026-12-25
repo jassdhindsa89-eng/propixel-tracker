@@ -56,10 +56,10 @@ export type ConfirmOutcome = {
 };
 
 /**
- * Where /auth/confirm sends the browser. Password-recovery links go straight
- * to /reset-password (an aal1 session is enough there; the user signs in with
- * MFA afterwards), even when the link is expired, so the page can explain and
- * offer a new link. Everything else keeps the sign-in -> MFA path.
+ * Where /auth/confirm sends the browser. Password-recovery links go to
+ * /reset-password, even when the link is expired, so the page can explain and
+ * offer a new link. That page sends accounts with an authenticator to the
+ * code step (/mfa?next=/reset-password) before the new-password form. Everything else keeps the sign-in -> MFA path.
  */
 export function confirmRedirect({ next, type, verified }: ConfirmOutcome): string {
   const target = safeNext(next);
