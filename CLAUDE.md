@@ -11,9 +11,12 @@ a sole-proprietor T2125 business). Their records never mix.
 ## Domains
 - https://ledgerroll.com is the main address.
 - www.ledgerroll.com, ledgerroll.ca and ledgerroll.app (with or without www)
-  redirect to it. The redirects live in DNS, not in this repo.
+  redirect to it (HTTP 308) through Vercel's domain settings, not this repo.
 - https://propixel-tracker.vercel.app still works, and so do Vercel previews.
   Allowed auth hosts are listed in `src/lib/brand.ts`.
+- Supabase Auth emails (sign-up confirmation, password reset) go through
+  Resend custom SMTP from no-reply@ledgerroll.com. That is set in the Supabase
+  dashboard, not this repo.
 
 ## What is built
 - Sign-in with MFA, password reset (`/forgot-password`, `/reset-password`),
