@@ -23,6 +23,7 @@ Built with Next.js, Supabase (hosted in Canada) and Claude.
 | `src/lib/tax.ts` | GST/HST/PST/QST arithmetic and receipt checks (unit-tested) |
 | `src/app/login`, `src/app/mfa` | Sign-in, account creation, and authenticator-app set-up |
 | `src/app/app` | Businesses, documents, expenses, invoices, clients, and reports |
+| `src/app/admin` | Private dashboard for running LedgerRoll. See [docs/admin-dashboard.md](docs/admin-dashboard.md) |
 | `tests/db/` | Proves one business can't see or change another's data |
 
 ## Run it locally

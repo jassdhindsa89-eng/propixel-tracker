@@ -31,6 +31,11 @@ select pg_temp.check(
 );
 
 -- 2. Two users, one business each ------------------------------------------
+-- Signing up creates an approved account (tests/db/admin.sql covers the rest).
+insert into auth.users (id) values
+  ('00000000-0000-0000-0000-00000000000a'),
+  ('00000000-0000-0000-0000-00000000000b'),
+  ('00000000-0000-0000-0000-00000000000c');
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 select public.create_business('Pro Pixel IT Ltd', 'corporation', 'BC') as biz_a \gset
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
@@ -581,7 +586,12 @@ begin
   insert into expected_fn values
     ('is_member'), ('is_owner'), ('create_business'), ('tax_rate_on'),
     ('save_invoice'), ('set_invoice_status'),
-    ('clear_login_lockout'), ('previous_login_location'), ('record_login_event');
+    ('clear_login_lockout'), ('previous_login_location'), ('record_login_event'),
+    -- The admin_* functions refuse anyone who is not an admin (tests/db/admin.sql).
+    ('my_account_status'), ('is_platform_admin'),
+    ('admin_overview'), ('admin_list_accounts'), ('admin_get_account'), ('admin_list_businesses'),
+    ('admin_system_health'), ('admin_get_settings'), ('admin_list_activity'),
+    ('admin_set_account_status'), ('admin_set_account_note'), ('admin_set_signup_mode');
 
   select string_agg(p.proname, ', ' order by p.proname) into extra
   from pg_proc p
@@ -885,12 +895,6 @@ reset role;
 
 -- 17. Mileage logbook --------------------------------------------------------
 reset role;
-insert into auth.users (id) values
-  ('00000000-0000-0000-0000-00000000000a'),
-  ('00000000-0000-0000-0000-00000000000b'),
-  ('00000000-0000-0000-0000-00000000000c')
-on conflict do nothing;
-
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 insert into public.mileage_trips (
   business_id, trip_date, start_location, end_location, purpose, distance_km, is_round_trip, province_code, user_id

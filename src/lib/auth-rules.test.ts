@@ -33,6 +33,35 @@ describe("requiredRedirect", () => {
   });
 });
 
+describe("requiredRedirect for /admin", () => {
+  it("signed-out visitors go to login and come back to the page they asked for", () => {
+    expect(requiredRedirect("/admin", out)).toBe("/login?next=%2Fadmin");
+    expect(requiredRedirect("/admin/accounts", out, "?filter=pending&page=2")).toBe(
+      "/login?next=%2Fadmin%2Faccounts%3Ffilter%3Dpending%26page%3D2",
+    );
+  });
+  it("signed in without two-step goes to /mfa and comes back", () => {
+    expect(requiredRedirect("/admin", aal1)).toBe("/mfa?next=%2Fadmin");
+    expect(requiredRedirect("/admin/health", { ...aal1, nextLevel: "aal2" })).toBe("/mfa?next=%2Fadmin%2Fhealth");
+    expect(requiredRedirect("/admin", { ...aal1, currentLevel: null })).toBe("/mfa?next=%2Fadmin");
+  });
+  it("fully signed in is not redirected", () => expect(requiredRedirect("/admin/accounts", aal2)).toBeNull());
+  it("only covers /admin and pages under it", () => {
+    expect(requiredRedirect("/administrator", out)).toBeNull();
+    expect(requiredRedirect("/admin-x", aal1)).toBeNull();
+  });
+  it("the page to come back to survives /login and /mfa unchanged", () => {
+    const target = requiredRedirect("/admin/accounts", out, "?q=a%26b")!;
+    expect(safeNext(new URL(target, "http://x").searchParams.get("next"))).toBe("/admin/accounts?q=a%26b");
+  });
+  it("an address that fails the open-redirect check comes back to /admin", () => {
+    expect(requiredRedirect("/admin/\\evil.example", out)).toBe("/login?next=%2Fadmin");
+    expect(requiredRedirect("/admin", out, "?next=https://evil.example")).toBe(
+      "/login?next=%2Fadmin%3Fnext%3Dhttps%3A%2F%2Fevil.example",
+    );
+  });
+});
+
 describe("safeNext", () => {
   it("keeps same-site paths", () => expect(safeNext("/app/expenses")).toBe("/app/expenses"));
   it("blocks other sites", () => {

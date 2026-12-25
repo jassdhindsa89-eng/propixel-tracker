@@ -1,6 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { isAdminPath } from "@/lib/admin-rules";
 import { requiredRedirect, type AuthState } from "@/lib/auth-rules";
+
+/** Matches no route, so Next.js answers with the normal 404 page. */
+const NO_SUCH_PAGE = "/no-such-page";
 
 /**
  * Runs before every page: refreshes the Supabase session cookie and sends
@@ -37,11 +41,21 @@ export async function proxy(request: NextRequest) {
     state.nextLevel = (data?.nextLevel as AuthState["nextLevel"]) ?? null;
   }
 
-  const target = requiredRedirect(request.nextUrl.pathname, state);
+  const { pathname, search } = request.nextUrl;
+  const target = requiredRedirect(pathname, state, search);
   if (target) {
     const redirect = NextResponse.redirect(new URL(target, request.url));
     for (const c of response.cookies.getAll()) redirect.cookies.set(c);
     return redirect;
+  }
+
+  // Pages stream, so by the time one calls notFound() the status is already
+  // 200. Checking here gives anyone fully signed in who isn't an admin a real
+  // 404, the same one as any address that doesn't exist.
+  if (isAdminPath(pathname) && (await supabase.rpc("is_platform_admin")).data !== true) {
+    const missing = NextResponse.rewrite(new URL(NO_SUCH_PAGE, request.url));
+    for (const c of response.cookies.getAll()) missing.cookies.set(c);
+    return missing;
   }
   return response;
 }

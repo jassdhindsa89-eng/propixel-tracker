@@ -1,3 +1,5 @@
+import { ADMIN_PREFIX, isAdminPath } from "@/lib/admin-rules";
+
 /**
  * Where a signed-in (or signed-out) visitor must go, given their sign-in
  * state. Pure function so the rules are unit-tested (auth-rules.test.ts)
@@ -14,7 +16,17 @@ export type AuthState = {
 
 export const PROTECTED_PREFIX = "/app";
 
-export function requiredRedirect(path: string, s: AuthState): string | null {
+/**
+ * `search` is the address's query string. It is kept for /admin only, so a
+ * filtered list comes back filtered. Whether someone signed in is an admin is
+ * not decided here: the proxy and requireAdmin() ask the database.
+ */
+export function requiredRedirect(path: string, s: AuthState, search = ""): string | null {
+  if (isAdminPath(path)) {
+    const next = encodeURIComponent(safeNext(path + search, ADMIN_PREFIX));
+    if (!s.signedIn) return "/login?next=" + next;
+    return s.currentLevel === "aal2" ? null : "/mfa?next=" + next;
+  }
   const isProtected = path === PROTECTED_PREFIX || path.startsWith(PROTECTED_PREFIX + "/");
   if (path === "/mfa") return s.signedIn ? null : "/login";
   if (!isProtected) return null;
@@ -29,16 +41,16 @@ const SAFE_BASE = "http://same.site";
  * Only allow same-site relative paths after sign-in (no open redirects).
  * Rejects `//host`, `/\host`, absolute URLs, and control characters or
  * backslashes anywhere (browsers drop tabs and newlines, so `/\t/host` would
- * otherwise become `//host`).
+ * otherwise become `//host`). Anything else becomes `fallback`.
  */
-export function safeNext(next: string | null | undefined): string {
+export function safeNext(next: string | null | undefined, fallback = PROTECTED_PREFIX): string {
   if (!next || !next.startsWith("/") || next.startsWith("//") || /[\u0000-\u001f\u007f\\]/.test(next)) {
-    return PROTECTED_PREFIX;
+    return fallback;
   }
   try {
-    if (new URL(next, SAFE_BASE).origin !== SAFE_BASE) return PROTECTED_PREFIX;
+    if (new URL(next, SAFE_BASE).origin !== SAFE_BASE) return fallback;
   } catch {
-    return PROTECTED_PREFIX;
+    return fallback;
   }
   return next;
 }

@@ -66,6 +66,21 @@ begin
 end
 $login_security_grants$;
 
+-- Same for the admin dashboard, which is also a later migration.
+do $admin_grants$
+begin
+  if to_regprocedure('public.is_platform_admin()') is not null then
+    grant execute on function
+      public.my_account_status(), public.is_platform_admin(), public.admin_overview(),
+      public.admin_list_accounts(text, text, integer, integer), public.admin_get_account(uuid),
+      public.admin_list_businesses(text, integer, integer), public.admin_system_health(), public.admin_get_settings(),
+      public.admin_list_activity(integer, integer), public.admin_set_account_status(uuid, text),
+      public.admin_set_account_note(uuid, text), public.admin_set_signup_mode(text)
+    to authenticated;
+  end if;
+end
+$admin_grants$;
+
 -- Future objects in public start with no anon or authenticated access.
 -- Migrations that add one grant the privilege they intend.
 --

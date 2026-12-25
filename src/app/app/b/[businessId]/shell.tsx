@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { BuiltBy, Wordmark } from "@/components/brand";
 import { Menu, menuItem } from "@/components/menu";
 import {
-  CarIcon, ChartIcon, CheckIcon, GearIcon, UsersIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, PlusIcon, ReceiptIcon,
+  CarIcon, ChartIcon, CheckIcon, GearIcon, UsersIcon, ChevronDown, CloseIcon, DocIcon, HomeIcon, InvoiceIcon, LogoutIcon, PlusIcon, ReceiptIcon, ShieldIcon,
 } from "@/components/icons";
 import { MobileTopBar } from "./documents/mobile-top-bar";
 
@@ -52,7 +52,7 @@ function BusinessSwitcher({ businesses, current }: { businesses: Business[]; cur
   );
 }
 
-function UserMenu({ email }: { email: string }) {
+function UserMenu({ email, isAdmin }: { email: string; isAdmin: boolean }) {
   return (
     <Menu
       up
@@ -63,10 +63,13 @@ function UserMenu({ email }: { email: string }) {
         </span>
       )}
     >
-      {() => (
-        <form action="/auth/signout" method="post">
-          <button role="menuitem" className={menuItem}><LogoutIcon /> Sign out</button>
-        </form>
+      {(close) => (
+        <>
+          {isAdmin && <Link href="/admin" role="menuitem" onClick={close} className={menuItem}><ShieldIcon /> Admin dashboard</Link>}
+          <form action="/auth/signout" method="post">
+            <button role="menuitem" className={menuItem}><LogoutIcon /> Sign out</button>
+          </form>
+        </>
       )}
     </Menu>
   );
@@ -103,7 +106,7 @@ function Nav({ base, onNavigate }: { base: string; onNavigate?: () => void }) {
   );
 }
 
-function Sidebar({ businesses, current, email, onNavigate }: { businesses: Business[]; current: Business; email: string; onNavigate?: () => void }) {
+function Sidebar({ businesses, current, email, isAdmin, onNavigate }: { businesses: Business[]; current: Business; email: string; isAdmin: boolean; onNavigate?: () => void }) {
   return (
     <div className="flex h-full flex-col p-3">
       <div className="px-2 pt-1">
@@ -115,13 +118,13 @@ function Sidebar({ businesses, current, email, onNavigate }: { businesses: Busin
       <div className="mt-6 flex-1">
         <Nav base={`/app/b/${current.id}`} onNavigate={onNavigate} />
       </div>
-      <UserMenu email={email} />
+      <UserMenu email={email} isAdmin={isAdmin} />
       <BuiltBy className="px-2 pt-3" />
     </div>
   );
 }
 
-export function Shell({ businesses, current, email, children }: { businesses: Business[]; current: Business; email: string; children: React.ReactNode }) {
+export function Shell({ businesses, current, email, isAdmin, children }: { businesses: Business[]; current: Business; email: string; isAdmin: boolean; children: React.ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   const path = usePathname();
   const onSettings = path.includes("/settings");
@@ -134,7 +137,7 @@ export function Shell({ businesses, current, email, children }: { businesses: Bu
   return (
     <div className="flex min-h-dvh">
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 border-r border-slate-200 bg-white lg:block print:hidden">
-        <Sidebar businesses={businesses} current={current} email={email} />
+        <Sidebar businesses={businesses} current={current} email={email} isAdmin={isAdmin} />
       </aside>
 
       {drawer && (
@@ -145,7 +148,7 @@ export function Shell({ businesses, current, email, children }: { businesses: Bu
               <CloseIcon />
             </button>
             <div className="h-full pt-10">
-              <Sidebar businesses={businesses} current={current} email={email} onNavigate={() => setDrawer(false)} />
+              <Sidebar businesses={businesses} current={current} email={email} isAdmin={isAdmin} onNavigate={() => setDrawer(false)} />
             </div>
           </aside>
         </div>

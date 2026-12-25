@@ -28,9 +28,22 @@ as $$
 $$;
 grant execute on function auth.jwt() to anon, authenticated;
 
--- Just enough of auth.users for foreign keys. Supabase provides the real table.
+-- Just enough of auth.users and auth.mfa_factors for foreign keys, the sign-up
+-- trigger and the admin counts. Supabase provides the real tables.
 create table if not exists auth.users (
-  id uuid primary key
+  id uuid primary key,
+  email varchar(255),
+  created_at timestamptz default now(),
+  email_confirmed_at timestamptz,
+  last_sign_in_at timestamptz,
+  deleted_at timestamptz
+);
+create type auth.factor_status as enum ('unverified', 'verified');
+create table if not exists auth.mfa_factors (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  status auth.factor_status not null,
+  created_at timestamptz not null default now()
 );
 
 -- Storage: just enough of Supabase's storage schema for the bucket and
@@ -50,6 +63,7 @@ create table if not exists storage.objects (
   name text not null,
   owner uuid default auth.uid(),
   created_at timestamptz default now(),
+  metadata jsonb,
   unique (bucket_id, name)
 );
 alter table storage.objects enable row level security;

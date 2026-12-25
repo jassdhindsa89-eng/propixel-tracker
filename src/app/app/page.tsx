@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import { cookies } from "next/headers";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BuiltBy, Wordmark } from "@/components/brand";
+import { isPlatformAdmin } from "@/lib/admin";
 import { requireUser } from "@/lib/auth";
 import { NewBusinessForm } from "./new-business-form";
 
@@ -31,6 +33,7 @@ async function Home() {
         <p className="text-slate-600">Add your business to get started. You can add more later from the menu.</p>
       )}
       <NewBusinessForm />
+      {(await isPlatformAdmin(supabase)) && <Link href="/admin" className="text-sm text-sky-700 hover:underline">Open the admin dashboard</Link>}
       <BuiltBy className="mt-auto pt-10" />
     </main>
   );
