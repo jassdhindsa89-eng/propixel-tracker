@@ -20,7 +20,9 @@ const KNOWN_CENTS: Record<number, { tier1: number; tier2: number }> = {
   2026: { tier1: 73, tier2: 67 },
 };
 const FIRST_YEAR = 2023;
-const LATEST_YEAR = 2026;
+/** Newest year with a published rate in this file. */
+export const LATEST_RATE_YEAR = 2026;
+const LATEST_YEAR = LATEST_RATE_YEAR;
 const TERRITORY_EXTRA_CENTS = 4;
 const THRESHOLD_HUNDREDTHS = TIER_THRESHOLD_KM * 100;
 
