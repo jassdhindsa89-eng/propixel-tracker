@@ -7,6 +7,9 @@
 --
 -- To take out the admin dashboard as well, run this first, then
 -- admin-dashboard-undo.sql.
+--
+-- 20261225000000_admin_dashboard.sql also replaces these three functions. If
+-- it is ever applied again, apply 20261226000000 again afterwards.
 begin;
 
 create or replace function public.is_member(bid uuid)

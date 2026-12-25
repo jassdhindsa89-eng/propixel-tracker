@@ -183,7 +183,10 @@ reset role;
 select pg_temp.check_kept('aal2 non-member');
 -- The outsider can still start a business of their own.
 select pg_temp.act_as('00000000-0000-0000-0000-0000000002a3');
-select pg_temp.check(pg_temp.try('select public.create_business(''Outsider Own'', ''corporation'', ''BC'')') = 'ok'
+-- The count runs in its own statement: a statement does not see rows written
+-- by a function it called itself.
+select pg_temp.try('select public.create_business(''Outsider Own'', ''corporation'', ''BC'')') as outsider_create \gset
+select pg_temp.check(:'outsider_create' = 'ok'
   and (select count(*) from public.businesses where name = 'Outsider Own') = 1, 'aal2 approved non-member can create their own business');
 reset role;
 

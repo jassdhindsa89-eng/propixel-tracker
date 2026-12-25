@@ -39,6 +39,9 @@ account). No data changes and the app does not need to change. To take out the
 admin dashboard too, run this undo first, then
 [admin-dashboard-undo.sql](admin-dashboard-undo.sql).
 
+`20261225000000_admin_dashboard.sql` also replaces these three functions. If
+it is ever applied again, apply this migration again afterwards.
+
 ## Tests
 
 `tests/db/two-step.sql` covers `aal1`, missing and empty `aal` claims, `aal2`
