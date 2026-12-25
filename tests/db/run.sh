@@ -29,10 +29,22 @@ for f in "$ROOT"/supabase/migrations/*.sql; do
 done
 "${PSQL[@]}" -f "$ROOT/tests/db/isolation.sql"
 "${PSQL[@]}" -f "$ROOT/tests/db/admin.sql"
+"${PSQL[@]}" -f "$ROOT/tests/db/two-step.sql"
+
+# The two-step undo brings back the previous checks, and the migration can be
+# applied again afterwards. It comes before the admin dashboard undo, as in
+# docs/two-step-session-checks.md.
+TWO_STEP="$ROOT/supabase/migrations/20261226000000_two_step_session_checks.sql"
+"${PSQL[@]}" -f "$ROOT/docs/two-step-session-checks-undo.sql"
+"${PSQL[@]}" -v phase=undone -f "$ROOT/tests/db/two-step-undo.sql"
+"${PSQL[@]}" -f "$TWO_STEP"
+"${PSQL[@]}" -v phase=reapplied -f "$ROOT/tests/db/two-step-undo.sql"
+"${PSQL[@]}" -f "$ROOT/docs/two-step-session-checks-undo.sql"
 
 # The undo script runs with an admin still in the list, takes everything out,
 # and the migration can be applied again afterwards.
 "${PSQL[@]}" -f "$ROOT/docs/admin-dashboard-undo.sql"
 "${PSQL[@]}" -f "$ROOT/tests/db/admin-undo.sql"
 "${PSQL[@]}" -f "$ROOT/supabase/migrations/20261225000000_admin_dashboard.sql"
+"${PSQL[@]}" -f "$TWO_STEP"
 echo "ALL UNDO TESTS PASSED"
