@@ -22,12 +22,13 @@ const readSession = cache(async () => {
 /**
  * A signed-in person whose session passed two-step sign-in (aal2). Says
  * nothing about approval, so pages under /app use requireUser() instead.
- * `otherwise` replaces the redirects to the sign-in pages.
+ * `next` is the page to come back to after signing in, a fixed path in this app.
  */
-export async function requireSession({ otherwise }: { otherwise?: () => never } = {}) {
+export async function requireSession({ next }: { next?: string } = {}) {
   const found = await readSession();
-  if (!found) return otherwise ? otherwise() : redirect("/login");
-  if (!found.twoStep) return otherwise ? otherwise() : redirect("/mfa");
+  const back = next ? "?next=" + encodeURIComponent(next) : "";
+  if (!found) redirect("/login" + back);
+  if (!found.twoStep) redirect("/mfa" + back);
   return found.session;
 }
 

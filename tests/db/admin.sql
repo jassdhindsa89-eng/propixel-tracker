@@ -46,7 +46,8 @@ select pg_temp.check(
 );
 select pg_temp.check(
   (select bool_and(p.prosecdef and 'search_path=""' = any (p.proconfig)) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-   where n.nspname = 'public' and (p.proname like 'admin\_%' or p.proname in ('is_platform_admin', 'my_account_status', 'create_user_account', 'user_accounts_guard', 'platform_admins_log'))
+   where n.nspname = 'public' and (p.proname like 'admin\_%' or p.proname in ('is_platform_admin', 'my_account_status', 'create_user_account', 'user_accounts_guard', 'platform_admins_log',
+     'platform_admins_guard', 'platform_admins_guard_truncate', 'is_last_admin'))
      and p.proname not in ('admin_document_problem', 'admin_activity_guard')),
   'admin functions are security definer with an empty search_path'
 );
@@ -105,7 +106,7 @@ select pg_temp.check(pg_temp.try('insert into public.platform_admins (user_id) v
   and pg_temp.try('update public.user_accounts set status = ''approved''') = '42501', 'nobody can make themselves an admin or approve themselves');
 select pg_temp.check((select bool_and(pg_temp.try(s) = '42501') from unnest(array[
   'select * from public.admin_account_facts()', 'select * from public.admin_stored_files()',
-  'select public.admin_log(''approve'', null, ''{}'')', 'select public.admin_assert()']) s), 'the internal helpers are not callable');
+  'select public.admin_log(''approve'', null, ''{}'')', 'select public.admin_assert()', 'select public.is_last_admin(auth.uid())']) s), 'the internal helpers are not callable');
 reset role;
 set role anon;
 select pg_temp.check((select bool_and(pg_temp.try(format('select * from public.%I', t)) = '42501')
@@ -340,5 +341,53 @@ reset role;
 delete from auth.users where id = '00000000-0000-0000-0000-0000000000f2';
 select pg_temp.check((select count(*) from public.admin_activity where actor_email = 'admin2@example.com') = 2
   and (select action = 'admin_removed' from public.admin_activity order by id desc limit 1), 'the log outlives the accounts in it');
+
+-- 11. The last approved admin stays, however the removal is tried -----------
+-- f1 is now the only admin.
+create or replace function pg_temp.check_last_admin_kept(who text) returns void language plpgsql as $$
+declare
+  f1 constant text := '00000000-0000-0000-0000-0000000000f1';
+  logged constant bigint := (select count(*) from public.admin_activity);
+begin
+  perform pg_temp.check(pg_temp.try(format('delete from public.platform_admins where user_id = %L', f1)) = 'LR002', who || ': cannot be deleted from the admin list');
+  perform pg_temp.check(pg_temp.try('delete from public.platform_admins') = 'LR002', who || ': the admin list cannot be emptied');
+  perform pg_temp.check(pg_temp.try(format('delete from auth.users where id = %L', f1)) = 'LR002', who || ': their auth user cannot be deleted');
+  perform pg_temp.check(pg_temp.try(format('delete from public.user_accounts where user_id = %L', f1)) = 'LR002', who || ': their status cannot be deleted');
+  perform pg_temp.check(pg_temp.try(format('update public.platform_admins set user_id = %L where user_id = %L', '00000000-0000-0000-0000-0000000000d2', f1)) = 'LR002', who || ': cannot be swapped for someone else');
+  perform pg_temp.check((select bool_and(pg_temp.try(s) = 'LR002') from unnest(array[
+    'truncate public.platform_admins', 'truncate public.user_accounts', 'truncate auth.users cascade']) s), who || ': truncate is refused');
+  perform pg_temp.check(
+    exists (select 1 from public.platform_admins p join public.user_accounts a using (user_id) join auth.users u on u.id = p.user_id
+      where p.user_id = f1::uuid and a.status = 'approved')
+    and (select count(*) from public.admin_activity) = logged, who || ': still an approved admin, and nothing was logged');
+end $$;
+select pg_temp.check_last_admin_kept('the only admin');
+select pg_temp.check(pg_temp.try('update public.platform_admins set user_id = user_id') = 'ok', 'an update that changes nobody is allowed');
+
+-- An admin who isn't approved doesn't count, and can be removed.
+insert into public.platform_admins (user_id) values ('00000000-0000-0000-0000-0000000000c1');
+select pg_temp.check_last_admin_kept('the only approved admin');
+delete from public.platform_admins where user_id = '00000000-0000-0000-0000-0000000000c1';
+select pg_temp.check((select action = 'admin_removed' and target_email = 'stuck@example.com' from public.admin_activity order by id desc limit 1),
+  'removing an admin who is not approved works and is logged');
+
+-- With another approved admin, each way of removing one works and is logged.
+insert into public.platform_admins (user_id) values ('00000000-0000-0000-0000-0000000000d2');
+select pg_temp.check(pg_temp.try('delete from public.platform_admins') = 'LR002' and (select count(*) from public.platform_admins) = 2,
+  'two approved admins cannot be removed together');
+select pg_temp.check(pg_temp.try('delete from auth.users where id in (select user_id from public.platform_admins)') = 'LR002' and (select count(*) from public.platform_admins) = 2,
+  'the auth users of every admin cannot be deleted together');
+update public.platform_admins set user_id = '00000000-0000-0000-0000-0000000000c2' where user_id = '00000000-0000-0000-0000-0000000000d2';
+select pg_temp.check((select array_agg(action || ' ' || target_email order by id) from (select * from public.admin_activity order by id desc limit 2) l)
+  = array['admin_removed open@example.com', 'admin_added recent@example.com'], 'swapping one admin for another logs both');
+delete from public.platform_admins where user_id = '00000000-0000-0000-0000-0000000000c2';
+select pg_temp.check((select action = 'admin_removed' and target_email = 'recent@example.com' from public.admin_activity order by id desc limit 1),
+  'removing an admin while another remains works and is logged');
+insert into public.platform_admins (user_id) values ('00000000-0000-0000-0000-0000000000c2');
+delete from auth.users where id = '00000000-0000-0000-0000-0000000000c2';
+select pg_temp.check((select action = 'admin_removed' and target_email = 'recent@example.com' from public.admin_activity order by id desc limit 1)
+  and not exists (select 1 from public.platform_admins where user_id = '00000000-0000-0000-0000-0000000000c2'),
+  'deleting an admin''s auth user while another remains works and is logged with their email');
+select pg_temp.check_last_admin_kept('the one left');
 
 \echo 'ALL ADMIN TESTS PASSED'

@@ -41,23 +41,21 @@ export async function proxy(request: NextRequest) {
     state.nextLevel = (data?.nextLevel as AuthState["nextLevel"]) ?? null;
   }
 
-  // Pages stream, so by the time one calls notFound() the status is already
-  // 200. Checking here gives people who aren't admins a real 404, the same
-  // one as any address that doesn't exist.
-  if (isAdminPath(request.nextUrl.pathname)) {
-    const isAdmin = signedIn && (await supabase.rpc("is_platform_admin")).data === true;
-    if (!isAdmin) {
-      const missing = NextResponse.rewrite(new URL(NO_SUCH_PAGE, request.url));
-      for (const c of response.cookies.getAll()) missing.cookies.set(c);
-      return missing;
-    }
-  }
-
-  const target = requiredRedirect(request.nextUrl.pathname, state);
+  const { pathname, search } = request.nextUrl;
+  const target = requiredRedirect(pathname, state, search);
   if (target) {
     const redirect = NextResponse.redirect(new URL(target, request.url));
     for (const c of response.cookies.getAll()) redirect.cookies.set(c);
     return redirect;
+  }
+
+  // Pages stream, so by the time one calls notFound() the status is already
+  // 200. Checking here gives anyone fully signed in who isn't an admin a real
+  // 404, the same one as any address that doesn't exist.
+  if (isAdminPath(pathname) && (await supabase.rpc("is_platform_admin")).data !== true) {
+    const missing = NextResponse.rewrite(new URL(NO_SUCH_PAGE, request.url));
+    for (const c of response.cookies.getAll()) missing.cookies.set(c);
+    return missing;
   }
   return response;
 }

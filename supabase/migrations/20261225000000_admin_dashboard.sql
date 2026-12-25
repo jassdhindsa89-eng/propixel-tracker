@@ -28,6 +28,8 @@
 --
 --   delete from public.platform_admins
 --   where user_id = (select id from auth.users where email = 'you@example.com');
+--
+-- The last approved admin can't be removed. Add the new one first.
 
 -- ---------------------------------------------------------------------
 -- Tables. No policies and no grants: only the functions below reach them.
@@ -95,26 +97,33 @@ create trigger admin_activity_guard before update or delete on public.admin_acti
 create trigger admin_activity_guard_truncate before truncate on public.admin_activity
   for each statement execute function public.admin_activity_guard();
 
--- Admins are added and removed by hand, so record that here.
+-- Admins are added and removed by hand, so record that here. When the whole
+-- account was deleted its email is already gone, so use the one in the log.
 create function public.platform_admins_log()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  v_user uuid := case when tg_op = 'DELETE' then old.user_id else new.user_id end;
 begin
   insert into public.admin_activity (actor_id, actor_email, action, target_user_id, target_email)
-  values (
-    auth.uid(), (select u.email from auth.users u where u.id = auth.uid()),
-    case when tg_op = 'DELETE' then 'admin_removed' else 'admin_added' end,
-    v_user, (select u.email from auth.users u where u.id = v_user)
-  );
+  select
+    auth.uid(), (select u.email from auth.users u where u.id = auth.uid()), c.action, c.user_id,
+    coalesce(
+      (select u.email from auth.users u where u.id = c.user_id),
+      (select l.target_email from public.admin_activity l
+       where l.target_user_id = c.user_id and l.target_email is not null order by l.id desc limit 1)
+    )
+  from (values
+    (1, 'admin_removed', case when tg_op <> 'INSERT' then old.user_id end),
+    (2, 'admin_added', case when tg_op <> 'DELETE' then new.user_id end)
+  ) as c (step, action, user_id)
+  where c.user_id is not null and (tg_op <> 'UPDATE' or old.user_id <> new.user_id)
+  order by c.step;
   return null;
 end;
 $$;
-create trigger platform_admins_log after insert or delete on public.platform_admins
+create trigger platform_admins_log after insert or delete or update of user_id on public.platform_admins
   for each row execute function public.platform_admins_log();
 
 -- ---------------------------------------------------------------------
@@ -146,6 +155,32 @@ select u.id, 'approved', coalesce(u.created_at, now()) from auth.users u
 on conflict (user_id) do nothing;
 
 -- However the change is made, LedgerRoll keeps at least one working admin.
+-- Working means listed in platform_admins with an approved account.
+create function public.is_last_admin(p_user_id uuid)
+returns boolean
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (select 1 from public.platform_admins p where p.user_id = p_user_id) then
+    return false;
+  end if;
+  -- One change at a time (admin_set_account_status takes the same lock), so
+  -- two admins removed at the same moment can't each count on the other.
+  perform pg_advisory_xact_lock(hashtext('ledgerroll_account_status'));
+  return (
+    select coalesce(bool_or(p.user_id = p_user_id), false) and count(*) = 1
+    from public.platform_admins p
+    join public.user_accounts a on a.user_id = p.user_id and a.status = 'approved'
+  );
+end;
+$$;
+
+-- Deleting an auth user removes the user_accounts row before the
+-- platform_admins row, so deletes are checked on both tables: here while the
+-- status is still known, and below for a platform_admins row on its own.
 create function public.user_accounts_guard()
 returns trigger
 language plpgsql
@@ -153,20 +188,62 @@ security definer
 set search_path = ''
 as $$
 begin
-  if old.status = 'approved' and new.status <> 'approved'
-     and exists (select 1 from public.platform_admins p where p.user_id = old.user_id)
-     and not exists (
-       select 1 from public.platform_admins p
-       join public.user_accounts a on a.user_id = p.user_id
-       where p.user_id <> old.user_id and a.status = 'approved'
-     ) then
+  if tg_op = 'DELETE' then
+    if old.status = 'approved' and public.is_last_admin(old.user_id) then
+      raise exception 'this is the last admin' using errcode = 'LR002';
+    end if;
+    return old;
+  end if;
+  if old.status = 'approved' and new.status <> 'approved' and public.is_last_admin(old.user_id) then
     raise exception 'this is the last admin' using errcode = 'LR002';
   end if;
   return new;
 end;
 $$;
-create trigger user_accounts_guard before update of status on public.user_accounts
+create trigger user_accounts_guard before delete or update of status on public.user_accounts
   for each row execute function public.user_accounts_guard();
+
+create function public.platform_admins_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if tg_op = 'DELETE' then
+    if public.is_last_admin(old.user_id) then
+      raise exception 'this is the last admin' using errcode = 'LR002';
+    end if;
+    return old;
+  end if;
+  if new.user_id <> old.user_id and public.is_last_admin(old.user_id) then
+    raise exception 'this is the last admin' using errcode = 'LR002';
+  end if;
+  return new;
+end;
+$$;
+create trigger platform_admins_guard before delete or update of user_id on public.platform_admins
+  for each row execute function public.platform_admins_guard();
+
+-- Truncate skips the row triggers, and with them the log, so it is refused
+-- on both tables while there is any admin.
+create function public.platform_admins_guard_truncate()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.platform_admins) then
+    raise exception 'this would remove the last admin' using errcode = 'LR002';
+  end if;
+  return null;
+end;
+$$;
+create trigger platform_admins_guard_truncate before truncate on public.platform_admins
+  for each statement execute function public.platform_admins_guard_truncate();
+create trigger user_accounts_guard_truncate before truncate on public.user_accounts
+  for each statement execute function public.platform_admins_guard_truncate();
 
 -- ---------------------------------------------------------------------
 -- The wall: business data needs an approved account.
@@ -852,6 +929,7 @@ $$;
 -- ---------------------------------------------------------------------
 revoke all on function
   public.admin_activity_guard(), public.platform_admins_log(), public.create_user_account(), public.user_accounts_guard(),
+  public.is_last_admin(uuid), public.platform_admins_guard(), public.platform_admins_guard_truncate(),
   public.admin_assert(), public.admin_account_facts(), public.admin_document_problem(public.documents),
   public.admin_stored_files(), public.admin_log(text, uuid, jsonb),
   public.my_account_status(), public.is_platform_admin(), public.admin_overview(),

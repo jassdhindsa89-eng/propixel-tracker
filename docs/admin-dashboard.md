@@ -2,7 +2,8 @@
 
 `/admin` is for running LedgerRoll as a whole. It is separate from `/app`,
 which shows one business at a time. Only people in `public.platform_admins`
-can open it. Everyone else gets the normal "page not found".
+can open it. Anyone else who is fully signed in gets the normal "page not
+found".
 
 ## Turn it on
 
@@ -17,9 +18,19 @@ can open it. Everyone else gets the normal "page not found".
    select id from auth.users where email = 'you@example.com';
    ```
 
-4. Sign in with two-step, then open `/admin`. A bookmark to
-   `/login?next=/admin` always works. `/admin` itself shows "page not found"
-   when you are signed out.
+4. Open `/admin`. If you aren't fully signed in, it asks for your password
+   or two-step code first, then brings you back to the page you wanted.
+
+To change who is an admin, add the new person first, then remove the old one:
+
+```sql
+delete from public.platform_admins
+where user_id = (select id from auth.users where email = 'old@example.com');
+```
+
+The database refuses to remove the last approved admin (error `LR002`),
+including when their whole account is deleted. Adding and removing admins is
+recorded in the activity log.
 
 ## Who can do what
 

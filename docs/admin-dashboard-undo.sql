@@ -4,7 +4,8 @@
 -- Everyone gets access again, including people who were waiting, declined or
 -- suspended. Account statuses, notes, the admin list and the activity log are
 -- deleted, so export them first if you want to keep them. Business data is
--- not touched.
+-- not touched. It works with admins still in the list: dropping the tables
+-- does not set off the check that protects the last admin.
 begin;
 
 -- The three access checks, as they were before.
@@ -73,7 +74,8 @@ drop function
   public.admin_assert(), public.admin_account_facts(), public.admin_document_problem(public.documents),
   public.admin_stored_files(), public.admin_log(text, uuid, jsonb);
 drop table public.admin_activity, public.platform_admins, public.platform_settings, public.user_accounts;
-drop function public.create_user_account(), public.user_accounts_guard(), public.platform_admins_log(), public.admin_activity_guard();
+drop function public.create_user_account(), public.user_accounts_guard(), public.platform_admins_log(), public.admin_activity_guard(),
+  public.platform_admins_guard(), public.platform_admins_guard_truncate(), public.is_last_admin(uuid);
 drop type public.account_status;
 
 commit;

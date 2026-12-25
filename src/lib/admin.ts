@@ -3,7 +3,7 @@ import { cache } from "react";
 import { notFound } from "next/navigation";
 import type { createClient } from "@/lib/supabase/server";
 import { requireSession } from "@/lib/auth";
-import type { AccountStatus, ActivityRow, SignupMode, StepKey, StepTimes } from "@/lib/admin-rules";
+import { ADMIN_PREFIX, type AccountStatus, type ActivityRow, type SignupMode, type StepKey, type StepTimes } from "@/lib/admin-rules";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -14,13 +14,15 @@ export async function isPlatformAdmin(supabase: Pick<Supabase, "rpc">): Promise<
 }
 
 /**
- * Server-side guard for every /admin page and action. Anyone who isn't an
- * admin gets the normal 404. The proxy already turned them away with a real
- * 404 status; this is the check that counts, and each admin_* database
- * function checks again.
+ * Server-side guard for every /admin page and action. Someone who isn't fully
+ * signed in goes to /login or /mfa; anyone else who isn't an admin gets the
+ * normal 404. The proxy already did both, with a real 404 status and the exact
+ * page to come back to (a page here can't see its own address, so this returns
+ * to /admin). This is the check that counts, and each admin_* database function
+ * checks again.
  */
 export const requireAdmin = cache(async () => {
-  const session = await requireSession({ otherwise: notFound });
+  const session = await requireSession({ next: ADMIN_PREFIX });
   if (!(await isPlatformAdmin(session.supabase))) notFound();
   return session;
 });

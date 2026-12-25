@@ -29,3 +29,10 @@ for f in "$ROOT"/supabase/migrations/*.sql; do
 done
 "${PSQL[@]}" -f "$ROOT/tests/db/isolation.sql"
 "${PSQL[@]}" -f "$ROOT/tests/db/admin.sql"
+
+# The undo script runs with an admin still in the list, takes everything out,
+# and the migration can be applied again afterwards.
+"${PSQL[@]}" -f "$ROOT/docs/admin-dashboard-undo.sql"
+"${PSQL[@]}" -f "$ROOT/tests/db/admin-undo.sql"
+"${PSQL[@]}" -f "$ROOT/supabase/migrations/20261225000000_admin_dashboard.sql"
+echo "ALL UNDO TESTS PASSED"
