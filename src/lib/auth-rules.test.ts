@@ -53,7 +53,7 @@ describe("safeNext", () => {
 });
 
 describe("confirmRedirect", () => {
-  it("sends verified recovery links straight to /reset-password, skipping MFA", () => {
+  it("sends verified recovery links to /reset-password, which asks for the code when needed", () => {
     expect(confirmRedirect({ next: "/reset-password", type: null, verified: true })).toBe("/reset-password");
     expect(confirmRedirect({ next: null, type: "recovery", verified: true })).toBe("/reset-password");
   });

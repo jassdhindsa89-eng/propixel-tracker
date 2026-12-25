@@ -1,18 +1,19 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { canResetPassword } from "@/lib/password-reset";
+import { resetAccess, type ResetAccess } from "@/lib/password-reset";
 
 /**
- * The Supabase client plus whether its session may set a new password.
- * Deliberately does not require aal2: recovery sessions are aal1, and MFA is
- * asked for again at the next sign-in.
+ * The Supabase client plus what this session may do on /reset-password.
+ * A recovery session is aal1. That is enough only when the account has no
+ * authenticator; otherwise the person enters their code first (aal2),
+ * because Supabase refuses a password change from aal1 once MFA is on.
  */
-export async function resetSession() {
+export async function resetSession(): Promise<{ supabase: Awaited<ReturnType<typeof createClient>>; access: ResetAccess }> {
   const supabase = await createClient();
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
-  if (!claims?.sub) return { supabase, allowed: false };
+  if (!claims?.sub) return { supabase, access: "deny" };
   const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  const allowed = canResetPassword({ signedIn: true, currentLevel: aal?.currentLevel, amr: claims.amr });
-  return { supabase, allowed };
+  const access = resetAccess({ signedIn: true, currentLevel: aal?.currentLevel, nextLevel: aal?.nextLevel, amr: claims.amr });
+  return { supabase, access };
 }

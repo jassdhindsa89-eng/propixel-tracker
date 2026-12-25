@@ -7,9 +7,9 @@ import { EmailSchema, resetRequestReply } from "@/lib/password-reset";
 export type ForgotState = { error?: string; info?: string };
 
 /**
- * Emails a reset link. The reply is the same whether or not the account
- * exists (only a rate limit is surfaced), so the form can't be used to find
- * out which emails are registered.
+ * Emails a reset link. The reply is always the same (even when rate
+ * limited), so the form can't be used to find out which emails are
+ * registered.
  */
 export async function requestPasswordReset(_prev: ForgotState, form: FormData): Promise<ForgotState> {
   const parsed = EmailSchema.safeParse(form.get("email"));
@@ -19,7 +19,5 @@ export async function requestPasswordReset(_prev: ForgotState, form: FormData): 
   const redirectTo = passwordResetUrl(requestOrigin((name) => h.get(name)));
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data, { redirectTo });
-  // Error code only: never the email address.
-  if (error) console.warn("password reset request failed", error.code ?? error.status);
   return resetRequestReply(error);
 }

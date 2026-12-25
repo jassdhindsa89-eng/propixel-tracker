@@ -1,17 +1,23 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { BuiltBy, Wordmark } from "@/components/brand";
-import { RESET_LINK_INVALID_MESSAGE } from "@/lib/password-reset";
+import { RESET_CODE_STEP_PATH, RESET_LINK_INVALID_MESSAGE } from "@/lib/password-reset";
 import { ResetForm } from "./reset-form";
 import { resetSession } from "./session";
 
 export const metadata = { title: "Choose a new password" };
 
-/** Shows the form only for a valid recovery session; otherwise explains and offers a new link. */
+/**
+ * Shows the form only for a valid recovery session. An account with an
+ * authenticator goes to the code step first; otherwise explains and offers a
+ * new link.
+ */
 async function Gate({ searchParams }: { searchParams: PageProps<"/reset-password">["searchParams"] }) {
   const { error } = await searchParams;
-  const { allowed } = await resetSession();
-  if (error || !allowed) {
+  const { access } = await resetSession();
+  if (!error && access === "code") redirect(RESET_CODE_STEP_PATH);
+  if (error || access !== "allow") {
     return (
       <div className="space-y-4">
         <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{RESET_LINK_INVALID_MESSAGE}</p>
