@@ -1,13 +1,14 @@
 import { Suspense } from "react";
 import { BuiltBy, Wordmark } from "@/components/brand";
 import { PRODUCT_DESCRIPTION } from "@/lib/brand";
-import { loginMode, safeNext } from "@/lib/auth-rules";
+import { safeNext } from "@/lib/auth-rules";
 import { LoginForm } from "./login-form";
 
 export const metadata = { title: "Sign in" };
 
+// Old /login?mode=signup links are redirected to /signup in next.config.ts.
 async function Form({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
-  const { next, reset, mode } = await searchParams;
+  const { next, reset } = await searchParams;
   return (
     <>
       {reset === "1" && (
@@ -15,7 +16,7 @@ async function Form({ searchParams }: { searchParams: PageProps<"/login">["searc
           Your password has been updated. Sign in with your new password.
         </p>
       )}
-      <LoginForm next={safeNext(typeof next === "string" ? next : null)} initialMode={loginMode(mode)} />
+      <LoginForm next={safeNext(typeof next === "string" ? next : null)} />
     </>
   );
 }

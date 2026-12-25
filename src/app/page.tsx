@@ -17,7 +17,7 @@ export const metadata = {
  * first, and anyone already signed in goes straight to their business.
  */
 const SIGN_IN_HREF = "/app";
-/** "Get started": the create-account form. */
+/** "Get started": the dedicated create-account page (/signup). */
 const GET_STARTED_HREF = SIGN_UP_PATH;
 
 const focusRing = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700";

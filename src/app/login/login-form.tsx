@@ -1,12 +1,12 @@
 "use client";
 import Link from "next/link";
-import { useActionState, useState } from "react";
-import { signIn, signUp, type LoginState } from "./actions";
+import { useActionState } from "react";
+import { authPageHref, SIGN_UP_PATH } from "@/lib/auth-rules";
+import { signIn, type LoginState } from "./actions";
 
-/** initialMode "up" opens on the create-account form (the landing page's "Get started"). */
-export function LoginForm({ next, initialMode = "in" }: { next: string; initialMode?: "in" | "up" }) {
-  const [mode, setMode] = useState<"in" | "up">(initialMode);
-  const [state, action, pending] = useActionState<LoginState, FormData>(mode === "in" ? signIn : signUp, {});
+/** Sign-in form. Creating an account has its own page at /signup. */
+export function LoginForm({ next }: { next: string }) {
+  const [state, action, pending] = useActionState<LoginState, FormData>(signIn, {});
   return (
     <form action={action} className="space-y-4">
       <input type="hidden" name="next" value={next} />
@@ -19,27 +19,27 @@ export function LoginForm({ next, initialMode = "in" }: { next: string; initialM
         <input
           name="password"
           type="password"
-          autoComplete={mode === "in" ? "current-password" : "new-password"}
+          autoComplete="current-password"
           minLength={12}
           required
           className="mt-1 w-full rounded-lg border border-slate-300 p-3"
         />
       </label>
-      {mode === "in" && (
-        <p className="-mt-2 text-right">
-          <Link href="/forgot-password" className="text-sm text-sky-700">
-            Forgot password?
-          </Link>
-        </p>
-      )}
+      <p className="-mt-2 text-right">
+        <Link href="/forgot-password" className="text-sm text-sky-700">
+          Forgot password?
+        </Link>
+      </p>
       {state.error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
       {state.info && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{state.info}</p>}
       <button disabled={pending} className="w-full rounded-lg bg-sky-700 p-3 font-semibold text-white disabled:opacity-50">
-        {mode === "in" ? "Sign in" : "Create account"}
+        Sign in
       </button>
-      <button type="button" onClick={() => setMode(mode === "in" ? "up" : "in")} className="w-full text-sm text-sky-700">
-        {mode === "in" ? "New here? Create an account" : "Have an account? Sign in"}
-      </button>
+      <p className="text-center">
+        <Link href={authPageHref(SIGN_UP_PATH, next)} className="text-sm text-sky-700">
+          New here? Create an account
+        </Link>
+      </p>
     </form>
   );
 }
