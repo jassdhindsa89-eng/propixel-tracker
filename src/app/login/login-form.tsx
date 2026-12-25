@@ -3,8 +3,9 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { signIn, signUp, type LoginState } from "./actions";
 
-export function LoginForm({ next }: { next: string }) {
-  const [mode, setMode] = useState<"in" | "up">("in");
+/** initialMode "up" opens on the create-account form (the landing page's "Get started"). */
+export function LoginForm({ next, initialMode = "in" }: { next: string; initialMode?: "in" | "up" }) {
+  const [mode, setMode] = useState<"in" | "up">(initialMode);
   const [state, action, pending] = useActionState<LoginState, FormData>(mode === "in" ? signIn : signUp, {});
   return (
     <form action={action} className="space-y-4">

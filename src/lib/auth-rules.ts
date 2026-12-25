@@ -16,6 +16,14 @@ export type AuthState = {
 
 export const PROTECTED_PREFIX = "/app";
 
+/** Opens /login on the create-account form instead of sign-in. */
+export const SIGN_UP_PATH = "/login?mode=signup";
+
+/** Which form /login shows first: create-account only when asked for exactly. */
+export function loginMode(mode: string | string[] | undefined): "in" | "up" {
+  return mode === "signup" ? "up" : "in";
+}
+
 /**
  * `search` is the address's query string. It is kept for /admin only, so a
  * filtered list comes back filtered. Whether someone signed in is an admin is

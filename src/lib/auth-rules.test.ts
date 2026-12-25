@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { confirmRedirect, requiredRedirect, safeNext } from "./auth-rules";
+import { confirmRedirect, loginMode, requiredRedirect, safeNext, SIGN_UP_PATH } from "./auth-rules";
+
+describe("loginMode", () => {
+  it("opens the create-account form only for mode=signup", () => {
+    expect(SIGN_UP_PATH).toBe("/login?mode=signup");
+    expect(loginMode("signup")).toBe("up");
+    expect(loginMode(undefined)).toBe("in");
+    expect(loginMode("in")).toBe("in");
+    expect(loginMode("SIGNUP")).toBe("in");
+    expect(loginMode(["signup", "signup"])).toBe("in");
+  });
+});
 
 const out = { signedIn: false, currentLevel: null, nextLevel: null } as const;
 const aal1 = { signedIn: true, currentLevel: "aal1", nextLevel: "aal1" } as const;
