@@ -1,14 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { confirmRedirect, loginMode, requiredRedirect, safeNext, SIGN_UP_PATH } from "./auth-rules";
+import { authPageHref, confirmRedirect, requiredRedirect, safeNext, SIGN_IN_PATH, SIGN_UP_PATH } from "./auth-rules";
 
-describe("loginMode", () => {
-  it("opens the create-account form only for mode=signup", () => {
-    expect(SIGN_UP_PATH).toBe("/login?mode=signup");
-    expect(loginMode("signup")).toBe("up");
-    expect(loginMode(undefined)).toBe("in");
-    expect(loginMode("in")).toBe("in");
-    expect(loginMode("SIGNUP")).toBe("in");
-    expect(loginMode(["signup", "signup"])).toBe("in");
+describe("authPageHref", () => {
+  it("points at the dedicated pages", () => {
+    expect(SIGN_UP_PATH).toBe("/signup");
+    expect(SIGN_IN_PATH).toBe("/login");
+  });
+  it("leaves next off when it is missing or the default", () => {
+    expect(authPageHref(SIGN_UP_PATH, undefined)).toBe("/signup");
+    expect(authPageHref(SIGN_UP_PATH, null)).toBe("/signup");
+    expect(authPageHref(SIGN_IN_PATH, "/app")).toBe("/login");
+  });
+  it("carries a safe next, encoded", () => {
+    expect(authPageHref(SIGN_UP_PATH, "/app/b/1?tab=x")).toBe("/signup?next=%2Fapp%2Fb%2F1%3Ftab%3Dx");
+    expect(authPageHref(SIGN_IN_PATH, "/admin")).toBe("/login?next=%2Fadmin");
+  });
+  it("drops unsafe or repeated next values", () => {
+    expect(authPageHref(SIGN_UP_PATH, "//evil.example")).toBe("/signup");
+    expect(authPageHref(SIGN_UP_PATH, "https://evil.example")).toBe("/signup");
+    expect(authPageHref(SIGN_UP_PATH, "/\\evil.example")).toBe("/signup");
+    expect(authPageHref(SIGN_UP_PATH, ["/admin", "/admin"])).toBe("/signup");
   });
 });
 

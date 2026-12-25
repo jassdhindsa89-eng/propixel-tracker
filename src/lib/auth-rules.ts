@@ -16,12 +16,17 @@ export type AuthState = {
 
 export const PROTECTED_PREFIX = "/app";
 
-/** Opens /login on the create-account form instead of sign-in. */
-export const SIGN_UP_PATH = "/login?mode=signup";
+/** The create-account page. Old /login?mode=signup links redirect here (next.config.ts). */
+export const SIGN_UP_PATH = "/signup";
+export const SIGN_IN_PATH = "/login";
 
-/** Which form /login shows first: create-account only when asked for exactly. */
-export function loginMode(mode: string | string[] | undefined): "in" | "up" {
-  return mode === "signup" ? "up" : "in";
+/**
+ * Link to /login or /signup that carries `next` along, but only when it is a
+ * safe same-site path other than the default, so links stay short and clean.
+ */
+export function authPageHref(path: typeof SIGN_IN_PATH | typeof SIGN_UP_PATH, next: string | string[] | null | undefined): string {
+  const target = safeNext(typeof next === "string" ? next : null);
+  return target === PROTECTED_PREFIX ? path : `${path}?next=${encodeURIComponent(target)}`;
 }
 
 /**

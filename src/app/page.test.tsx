@@ -25,10 +25,11 @@ describe("landing page", () => {
     expect(links("Sign in")).toEqual(["/app"]);
   });
 
-  it("opens the create-account form from every Get started", () => {
+  it("opens the create-account page from every Get started", () => {
     const hrefs = links("Get started");
-    expect(hrefs.length).toBeGreaterThan(0);
-    for (const href of hrefs) expect(href).toBe("/login?mode=signup");
+    expect(hrefs).toHaveLength(2);
+    for (const href of hrefs) expect(href).toBe("/signup");
+    expect(html).not.toContain("mode=signup");
   });
 
   it("has no privacy or terms links, including in the shared header and footer", () => {
