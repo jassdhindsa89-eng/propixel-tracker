@@ -5,7 +5,8 @@
 -- Helpers -------------------------------------------------------------
 create or replace function pg_temp.act_as(uid uuid) returns void language plpgsql as $$
 begin
-  perform set_config('request.jwt.claims', json_build_object('sub', uid)::text, false);
+  -- A session that passed two-step sign-in, as the app's pages require.
+  perform set_config('request.jwt.claims', json_build_object('sub', uid, 'aal', 'aal2')::text, false);
   execute 'set role authenticated';
 end $$;
 
@@ -56,7 +57,7 @@ declare a uuid;
 begin
   reset role;
   select id into a from public.businesses where name = 'Pro Pixel IT Ltd';
-  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000b"}', false);
+  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000b","aal":"aal2"}', false);
   set role authenticated;
   begin
     insert into public.business_members (business_id, user_id, role) values (a, '00000000-0000-0000-0000-00000000000b', 'owner');
